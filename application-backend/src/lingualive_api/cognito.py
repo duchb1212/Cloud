@@ -35,9 +35,7 @@ class CognitoVerifier:
         key = self._jwks.get_signing_key_from_jwt(token).key
         claims = jwt.decode(token, key, algorithms=["RS256"], issuer=self.issuer,
                             options={"require": ["exp", "iss", "sub"], "verify_aud": False})
-        token_use = claims.get("token_use")
-        client_id = claims.get("client_id") or claims.get("aud")
-        if token_use not in ("access", "id") or client_id != self.client_id:
+        if claims.get("token_use") != "access" or claims.get("client_id") != self.client_id:
             raise jwt.InvalidTokenError("wrong token_use or client_id")
         return claims
 
@@ -79,14 +77,22 @@ class ProfileProvisioner:
     def __init__(self, storage):
         self.repo, self.store = storage.repository, storage.store
         self._known = set()
+        self._lookup_attempts: dict[str, float] = {}
 
-    @staticmethod
-    def _fetch_cognito_attributes(token: str, region: str) -> dict[str, str]:
+    def _fetch_cognito_attributes(self, uid: str, token: str, region: str) -> dict[str, str]:
         if not token or not region:
             return {}
+        import time
+        now = time.monotonic()
+        # Retry a failed lookup at most every 5 minutes per user.
+        if now - self._lookup_attempts.get(uid, -1e9) < 300:
+            return {}
+        self._lookup_attempts[uid] = now
         try:
             import boto3
-            client = boto3.client("cognito-idp", region_name=region)
+            from botocore.config import Config
+            client = boto3.client("cognito-idp", region_name=region, config=Config(
+                connect_timeout=2, read_timeout=3, retries={"max_attempts": 1}))
             resp = client.get_user(AccessToken=token)
             return {attr["Name"]: attr["Value"] for attr in resp.get("UserAttributes", []) if "Name" in attr and "Value" in attr}
         except Exception:
@@ -94,6 +100,8 @@ class ProfileProvisioner:
 
     def ensure(self, identity, claims, token: str | None = None, region: str = ""):
         uid = identity.user_id
+        if uid in self._known:
+            return
         sub_part = uid.split(":", 1)[-1]
         raw_email = (claims.get("email") or claims.get("username") or "").strip()
         claim_name = (claims.get("name") or claims.get("given_name") or "").strip()
@@ -106,7 +114,7 @@ class ProfileProvisioner:
             existing is None or existing.data.get("email", "").endswith("@cognito.invalid")
         )
         if need_lookup and claims.get("token_use") == "access" and token:
-            attrs = self._fetch_cognito_attributes(token, region)
+            attrs = self._fetch_cognito_attributes(uid, token, region)
             if attrs.get("email"):
                 raw_email = attrs["email"].strip()
                 email_verified = attrs.get("email_verified", "").lower() == "true"

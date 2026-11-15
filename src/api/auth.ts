@@ -69,7 +69,7 @@ export function cognitoLogin(email: string, password: string) {
     user.authenticateUser(new AuthenticationDetails({ Username: cleanEmail, Password: password }), {
       onSuccess: (s) => {
         try { localStorage.setItem("lingualive-last-email", cleanEmail.toLowerCase()); } catch { /* ignore */ }
-        resolve(s.getIdToken()?.getJwtToken() || s.getAccessToken().getJwtToken());
+        resolve(s.getAccessToken().getJwtToken());
       },
       onFailure: (e) => reject(fail(e)),
       newPasswordRequired: () => reject(new Error("Tài khoản cần đổi mật khẩu lần đầu.")),
@@ -81,7 +81,7 @@ export function cognitoAccessToken() {
   return new Promise<string | null>((resolve) => {
     if (!user) return resolve(null);
     user.getSession((err: Error | null, session: any) =>
-      resolve(err || !session?.isValid() ? null : (session.getIdToken()?.getJwtToken() || session.getAccessToken().getJwtToken())));
+      resolve(err || !session?.isValid() ? null : session.getAccessToken().getJwtToken()));
   });
 }
 
