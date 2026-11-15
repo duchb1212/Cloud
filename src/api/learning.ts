@@ -11,6 +11,9 @@ export type LexiconData = { status: "found" | "partial" | "not_found"; language:
 export type RoomDTO = { room_id: string; code: string; title: string; language: string; host_user_id: string; shared_session_id: string; shared_vocabulary_enabled: boolean; status: "open" | "closed"; version: number; created_at: string; closed_at: string | null; member_count: number };
 export type RoomSnapshot = { room: RoomDTO; membership: { membership_id: string; room_id: string; user_id: string; room_role: "host" | "member"; joined_at: string; left_at: string | null; capabilities: { can_share_source: boolean; can_close_room: boolean; can_send_ocr: boolean; can_record: boolean } }; session: StudySession };
 export type RoomMember = { membership_id: string; user_id: string; room_role: "host" | "member"; joined_at: string; display_name: string };
+export type RoomLiveFrame = { data_url: string; width: number; height: number; source_name: string; updated_at: string };
+export type RoomChatMessage = { id: string; user_id: string; display_name: string; room_role: "host" | "member"; text: string; created_at: string };
+export type RoomLiveState = { frame: RoomLiveFrame | null; messages: RoomChatMessage[] };
 export type SharedWord = Omit<SavedWord, "collection_id" | "review_state"> & { created_by: string; owner_user_id: null; room_id: string; scope: "room" };
 export type StudySession = { session_id: string; mode: "solo" | "group"; room_id: string | null; owner_user_id: string; title: string; language: string; status: string; version: number; started_at: string; ended_at: string | null; current_source_id: string | null; latest_seq: number };
 export type OcrSource = { source_id: string; session_id: string; source_index: number; session_version: number };
@@ -132,6 +135,9 @@ class LearningClient {
   joinRoom = (code: string) => this.request<RoomSnapshot>("/rooms/join", "POST", { code }, crypto.randomUUID());
   getRoom = (roomId: string) => this.request<RoomSnapshot>(`/rooms/${roomId}`);
   roomMembers = (roomId: string) => this.pages<RoomMember>(`/rooms/${roomId}/members`);
+  getRoomLive = (roomId: string, signal?: AbortSignal) => this.request<RoomLiveState>(`/rooms/${roomId}/live`, "GET", undefined, undefined, false, true, signal);
+  putRoomFrame = (roomId: string, body: { data_url: string | null; width?: number; height?: number; source_name?: string }) => this.request<{ accepted: boolean }>(`/rooms/${roomId}/frame`, "PUT", body);
+  sendRoomChat = (roomId: string, text: string) => this.request<RoomChatMessage>(`/rooms/${roomId}/chat`, "POST", { text });
   leaveRoom = (roomId: string) => this.request<{ room_id: string; membership_id: string; left_at: string }>(`/rooms/${roomId}/leave`, "POST", undefined, crypto.randomUUID());
   closeRoom = (room: RoomDTO) => this.request<RoomSnapshot>(`/rooms/${room.room_id}/close`, "POST", { expected_version: room.version }, crypto.randomUUID());
   sharedWords = (roomId: string) => this.pages<SharedWord>(`/rooms/${roomId}/vocabulary`);

@@ -439,14 +439,48 @@ export default function App() {
     });
     api.updateRoom(snapshot);
   }, [api.updateRoom]);
-  const roomSync = useRoomSync({ enabled: realGroup && authenticated && screen === "room", value: managedRoom, onSnapshot: applyRoomSnapshot });
+  const roomCode = REAL_API && managedRoom ? managedRoom.room.code : roomRole === "member" && joinCode.trim() ? joinCode.trim() : "LINGO-3821";
+  const roomSync = useRoomSync({ enabled: realGroup && authenticated && screen === "room", value: managedRoom, roomCode, onSnapshot: applyRoomSnapshot });
   const canShareSource = !realGroup || (managedRoom.room.status === "open" && managedRoom.membership.left_at === null && managedRoom.membership.capabilities.can_share_source);
   const canSendOcr = !realGroup || (managedRoom.room.status === "open" && managedRoom.membership.left_at === null && managedRoom.membership.capabilities.can_send_ocr);
   const media = useRoomMedia(authenticated && screen === "room");
   const ocr = useOcrCapture({ enabled: REAL_API && authenticated && screen === "room" && canSendOcr && api.active?.status === "active", session: api.active, source: media.source, sourceToken: media.sourceToken, videoRef: media.videoRef, onAuthError: () => { void api.refresh().catch(() => undefined); } });
   const groupSourceId = realGroup && managedRoom ? (roomRole === "host" && media.source ? ocr.sourceId : managedRoom.session.current_source_id) : null;
   const roomResults = realGroup ? [...new Map([...roomSync.results, ...ocr.results].filter(result => result.session_id === managedRoom.session.session_id && result.source_id === groupSourceId).map(result => [result.result_id, result])).values()].sort((a, b) => a.seq - b.seq).slice(-60) : ocr.results;
-  const roomCode = REAL_API && managedRoom ? managedRoom.room.code : roomRole === "member" && joinCode.trim() ? joinCode.trim() : "LINGO-3821";
+  const memberLiveFrame = !media.source && roomMode === "group" && roomSync.liveFrame?.data_url ? roomSync.liveFrame : null;
+
+  useEffect(() => {
+    if (screen !== "room" || roomMode !== "group" || roomRole !== "host" || !media.source) return;
+    const canvas = document.createElement("canvas");
+    let cancelled = false;
+    let inFlight = false;
+    const tick = async () => {
+      if (cancelled || inFlight) return;
+      const video = media.videoRef.current;
+      if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+      inFlight = true;
+      try {
+        const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+        const width = Math.max(1, Math.round(video.videoWidth * scale));
+        const height = Math.max(1, Math.round(video.videoHeight * scale));
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.drawImage(video, 0, 0, width, height);
+        const data_url = canvas.toDataURL("image/jpeg", 0.58);
+        await roomSync.publishFrame({ data_url, width, height, source_name: media.name || "Màn hình chủ phòng" });
+      } catch { /* ignore transient canvas/network errors */ }
+      finally { inFlight = false; }
+    };
+    void tick();
+    const interval = window.setInterval(() => { void tick(); }, 1100);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      void roomSync.publishFrame({ data_url: null });
+    };
+  }, [screen, roomMode, roomRole, media.source, media.name, media.videoRef, roomSync.publishFrame]);
   const text = copy[language];
   const saveProfile = async (next: UserProfile) => {
     if (REAL_API && api.profile) { await api.updateProfile({ display_name: next.name, timezone: next.timezone, learning_language: next.learningLanguage, expected_version: api.profile.version }); return; }
@@ -940,15 +974,16 @@ export default function App() {
           <section className="video-column">
             <div className="video-frame">
               <video ref={media.videoRef} className="room-live-video" hidden={!media.source} controls={media.source === "file"} muted={media.source === "screen"} playsInline onError={media.onVideoError} />
+              {memberLiveFrame && <img className="room-live-video" src={memberLiveFrame.data_url} alt={memberLiveFrame.source_name || "Màn hình chủ phòng đang chia sẻ"} />}
               {REAL_API && media.source && <OcrOverlay result={ocr.result?.source_id === ocr.sourceId ? ocr.result : null} videoRef={media.videoRef} savedWords={api.words} collections={api.collections} onSave={api.saveVocabulary} />}
-              {!media.source && <><img className="room-demo-image" src="https://images.unsplash.com/photo-1564284369929-026ba231f89b?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&q=86&w=1600&h=1000" alt="Một cửa hàng Nhật Bản với đèn lồng vào buổi tối" /><div className="video-shade" /></>}
+              {!media.source && !memberLiveFrame && <><img className="room-demo-image" src="https://images.unsplash.com/photo-1564284369929-026ba231f89b?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&q=86&w=1600&h=1000" alt="Một cửa hàng Nhật Bản với đèn lồng vào buổi tối" /><div className="video-shade" /></>}
               <div className="video-top">
-                <span className="ocr-status"><Icon name="sparkles" size={15} /> {REAL_API && media.source ? ocr.status : realGroup ? managedRoom.room.status === "closed" ? "Phòng đã đóng" : "OCR · Phòng học chung" : media.source ? "Xem trước" : "OCR · Kết quả mẫu"}</span>
-                {(!realGroup || media.source) && <span className="quality-pill">HD</span>}
+                <span className="ocr-status"><Icon name="sparkles" size={15} /> {REAL_API && media.source ? ocr.status : memberLiveFrame ? `Đang xem · ${memberLiveFrame.source_name || "Màn hình chủ phòng"}` : realGroup ? managedRoom.room.status === "closed" ? "Phòng đã đóng" : "OCR · Phòng học chung" : media.source ? "Xem trước" : "OCR · Kết quả mẫu"}</span>
+                {(!realGroup || media.source || !!memberLiveFrame) && <span className="quality-pill">{memberLiveFrame ? "LIVE" : "HD"}</span>}
               </div>
 
-              {!media.source && realGroup && <div className="learner-room-waiting"><Icon name="people" size={32} /><strong>{managedRoom.room.status === "closed" ? "Buổi học đã kết thúc" : roomRole === "host" ? "Chọn nguồn để bắt đầu buổi học" : "Bạn đã tham gia phòng học"}</strong><p>{roomRole === "host" ? "Chọn video hoặc màn hình rồi bấm Nhận dạng chữ. Các thành viên sẽ nhận văn bản chung." : "Văn bản nhận dạng của chủ phòng xuất hiện ở phần Phiên âm. Video và âm thanh chưa được phát trực tiếp giữa các thành viên."}</p></div>}
-              {!media.source && !realGroup && <>
+              {!media.source && !memberLiveFrame && realGroup && <div className="learner-room-waiting"><Icon name="people" size={32} /><strong>{managedRoom.room.status === "closed" ? "Buổi học đã kết thúc" : roomRole === "host" ? "Chọn nguồn để bắt đầu buổi học" : "Đang chờ chủ phòng chia sẻ màn hình…"}</strong><p>{roomRole === "host" ? "Chọn video hoặc màn hình rồi bấm Nhận dạng chữ. Các thành viên sẽ thấy màn hình và nhận văn bản chung." : "Khi chủ phòng chọn chia sẻ màn hình hoặc mở video, hình ảnh và văn bản nhận dạng sẽ hiển thị trực tiếp tại đây."}</p></div>}
+              {!media.source && !memberLiveFrame && !realGroup && <>
               <button className={`ocr-box ocr-box-one ${selectedWord === "居酒屋" ? "selected" : ""}`} onClick={() => setSelectedWord(selectedWord === "居酒屋" ? null : "居酒屋")} aria-expanded={selectedWord === "居酒屋"}>
                 <span>居酒屋</span>
                 <small>izakaya · quán nhậu</small>
@@ -982,6 +1017,7 @@ export default function App() {
               </>}
             </div>
             {media.source && <div className="learner-source-info"><span title={media.name}>{media.name}</span><div className="live-ocr-actions">{REAL_API && <button onClick={ocr.running ? ocr.stop : ocr.start}>{ocr.running ? "Dừng nhận dạng" : "Nhận dạng chữ"}</button>}<button onClick={() => { ocr.stop(); media.stop(); }}>Dừng nguồn học</button></div></div>}
+            {!media.source && memberLiveFrame && <div className="learner-source-info"><span title={memberLiveFrame.source_name}>Chủ phòng đang chia sẻ: {memberLiveFrame.source_name}</span></div>}
 
             <div className="call-bar">
               {roomMode === "group" ? <div className="room-code"><span>{realGroup ? "Mã phòng" : "Mã phòng mẫu"}</span><strong>{roomCode}</strong><button onClick={copyRoom} aria-label="Sao chép mã phòng"><Icon name="copy" size={16} />{copied ? "Đã chép" : ""}</button></div> : <div className="learner-solo-label"><Icon name="headphones" size={18} /> Học theo nhịp của bạn</div>}
@@ -1006,7 +1042,7 @@ export default function App() {
                 Phiên âm
               </button>
               {roomMode === "group" && <button className={panel === "chat" ? "active" : ""} onClick={() => setPanel("chat")}>
-                Trò chuyện <span>{3 + localMessages.length}</span>
+                Trò chuyện <span>{realGroup ? roomSync.messages.length : 3 + localMessages.length}</span>
               </button>}
             </div>
 
@@ -1019,25 +1055,91 @@ export default function App() {
                 }} />}
                 <div className="listening-card">
                   <span className="sound-wave"><i /><i /><i /><i /><i /></span>
-                  <div><strong>{realGroup ? "Văn bản đồng bộ" : REAL_API && media.source ? "Nhận dạng văn bản" : "Chế độ minh họa"}</strong><small>{realGroup && !media.source ? managedRoom.room.status === "closed" ? "Buổi học đã kết thúc" : groupSourceId ? "Tự động cập nhật từ nguồn của chủ phòng" : "Đang chờ chủ phòng bắt đầu nhận dạng" : REAL_API && media.source ? ocr.status : "Chọn nguồn học để nhận dạng chữ thật"}</small></div>
+                  <div><strong>{realGroup ? "Văn bản đồng bộ" : REAL_API && media.source ? "Nhận dạng văn bản" : "Chế độ minh họa"}</strong><small>{realGroup && !media.source ? managedRoom.room.status === "closed" ? "Buổi học đã kết thúc" : groupSourceId || memberLiveFrame ? "Tự động cập nhật từ nguồn của chủ phòng" : "Đang chờ chủ phòng bắt đầu nhận dạng" : REAL_API && media.source ? ocr.status : "Chọn nguồn học để nhận dạng chữ thật"}</small></div>
                 </div>
               </div>
             ) : (
               <div className="chat-panel">
-                <div className="chat-message">
-                  <span className="mini-avatar violet">AN</span>
-                  <div><b>Anh</b><small>01:38</small><p>Mọi người nghe rõ không?</p></div>
-                </div>
-                <div className="chat-message">
-                  <span className="mini-avatar green">JL</span>
-                  <div><b>Julia</b><small>01:40</small><p>Rõ lắm! Từ trên biển hiệu vừa rồi rất hay.</p></div>
-                </div>
-                <div className="chat-message mine">
-                  <div><b>Bạn</b><small>01:41</small><p>Mình đã lưu vào danh sách từ vựng rồi.</p></div>
-                </div>
-                {localMessages.map(message => <div className="chat-message mine" key={message.id}><div><b>Bạn · Bản mẫu</b><small>{message.time}</small><p>{message.text}</p></div></div>)}
-                <p className="learner-chat-note">Tin nhắn thử chỉ hiển thị trên thiết bị này, chưa gửi cho người khác.</p>
-                <form className="chat-input" onSubmit={event => { event.preventDefault(); const value = chatDraft.trim(); if (!value) return; setLocalMessages(items => [...items, { id: crypto.randomUUID(), text: value, time: new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit" }).format(new Date()) }]); setChatDraft(""); }}><input aria-label="Tin nhắn thử" value={chatDraft} onChange={event => setChatDraft(event.target.value)} maxLength={500} placeholder="Viết tin nhắn thử…" /><button type="submit" disabled={!chatDraft.trim()} aria-label="Gửi tin nhắn thử"><Icon name="send" size={18} /></button></form>
+                {realGroup ? (
+                  <>
+                    {roomSync.messages.length === 0 && (
+                      <p className="learner-chat-note">Chưa có tin nhắn nào trong phòng. Hãy gửi lời chào đầu tiên tới các thành viên!</p>
+                    )}
+                    {roomSync.messages.map((message, index) => {
+                      const isMine = message.user_id === api.profile?.user_id;
+                      const timeText = (() => {
+                        try { return new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit" }).format(new Date(message.created_at)); }
+                        catch { return ""; }
+                      })();
+                      const roleLabel = message.room_role === "host" ? " · Chủ phòng" : "";
+                      if (isMine) {
+                        return (
+                          <div className="chat-message mine" key={message.id}>
+                            <div>
+                              <b>Bạn{roleLabel}</b>
+                              <small>{timeText}</small>
+                              <p>{message.text}</p>
+                            </div>
+                          </div>
+                        );
+                      }
+                      const initials = (message.display_name || "TV").split(" ").filter(Boolean).map(p => p[0]).slice(0, 2).join("").toUpperCase();
+                      return (
+                        <div className="chat-message" key={message.id}>
+                          <span className={`mini-avatar ${index % 2 === 0 ? "violet" : "green"}`}>{initials}</span>
+                          <div>
+                            <b>{message.display_name}{roleLabel}</b>
+                            <small>{timeText}</small>
+                            <p>{message.text}</p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <form
+                      className="chat-input"
+                      onSubmit={event => {
+                        event.preventDefault();
+                        const value = chatDraft.trim();
+                        if (!value) return;
+                        setChatDraft("");
+                        void roomSync.sendChat(value, {
+                          userId: api.profile?.user_id || "local",
+                          displayName: profile.name,
+                          role: roomRole,
+                        });
+                      }}
+                    >
+                      <input
+                        aria-label="Tin nhắn phòng học"
+                        value={chatDraft}
+                        onChange={event => setChatDraft(event.target.value)}
+                        maxLength={500}
+                        disabled={managedRoom.room.status === "closed"}
+                        placeholder={managedRoom.room.status === "closed" ? "Phòng đã đóng" : "Nhập tin nhắn gửi tới mọi người trong phòng…"}
+                      />
+                      <button type="submit" disabled={!chatDraft.trim() || managedRoom.room.status === "closed"} aria-label="Gửi tin nhắn">
+                        <Icon name="send" size={18} />
+                      </button>
+                    </form>
+                  </>
+                ) : (
+                  <>
+                    <div className="chat-message">
+                      <span className="mini-avatar violet">AN</span>
+                      <div><b>Anh</b><small>01:38</small><p>Mọi người nghe rõ không?</p></div>
+                    </div>
+                    <div className="chat-message">
+                      <span className="mini-avatar green">JL</span>
+                      <div><b>Julia</b><small>01:40</small><p>Rõ lắm! Từ trên biển hiệu vừa rồi rất hay.</p></div>
+                    </div>
+                    <div className="chat-message mine">
+                      <div><b>Bạn</b><small>01:41</small><p>Mình đã lưu vào danh sách từ vựng rồi.</p></div>
+                    </div>
+                    {localMessages.map(message => <div className="chat-message mine" key={message.id}><div><b>Bạn · Bản mẫu</b><small>{message.time}</small><p>{message.text}</p></div></div>)}
+                    <p className="learner-chat-note">Tin nhắn thử chỉ hiển thị trên thiết bị này, chưa gửi cho người khác.</p>
+                    <form className="chat-input" onSubmit={event => { event.preventDefault(); const value = chatDraft.trim(); if (!value) return; setLocalMessages(items => [...items, { id: crypto.randomUUID(), text: value, time: new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit" }).format(new Date()) }]); setChatDraft(""); }}><input aria-label="Tin nhắn thử" value={chatDraft} onChange={event => setChatDraft(event.target.value)} maxLength={500} placeholder="Viết tin nhắn thử…" /><button type="submit" disabled={!chatDraft.trim()} aria-label="Gửi tin nhắn thử"><Icon name="send" size={18} /></button></form>
+                  </>
+                )}
               </div>
             )}
 
