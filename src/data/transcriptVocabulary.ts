@@ -10,6 +10,10 @@ export type VocabularyEntry = {
   lemma?: string;
   lemmaReading?: string;
   lemmaMeaning?: string;
+  language?: string;
+  dictionarySource?: { provider: string; attribution: string; revision: string | null };
+  meaningItems?: { text: string; language: string; origin?: string }[];
+  inflection?: string | null;
 };
 
 // Curated entries for the two existing demo transcript lines, not automatic OCR analysis.

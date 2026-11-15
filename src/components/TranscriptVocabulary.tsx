@@ -17,8 +17,8 @@ export default function TranscriptVocabulary({ lines, savedWords, onSave, onSpea
   const id = useId();
   const popupId = `${id}-word-popup`;
   const [active, setActive] = useState<ActiveWord | null>(null);
-  const [pinned, setPinned] = useState(false);
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const [, setPinned] = useState(false);
+  const [position, setPosition] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<ActiveWord | null>(null);
   const pinnedRef = useRef(false);
@@ -85,11 +85,20 @@ export default function TranscriptVocabulary({ lines, savedWords, onSave, onSpea
       const popup = popupRef.current;
       if (!popup) return;
       const { width, height } = popup.getBoundingClientRect();
-      const gap = 10, padding = 12;
-      const left = Math.max(padding, Math.min(anchor.left + anchor.width / 2 - width / 2, window.innerWidth - width - padding));
-      const below = anchor.bottom + gap;
-      const top = below + height <= window.innerHeight - padding ? below : Math.max(padding, Math.min(anchor.top - height - gap, window.innerHeight - height - padding));
-      setPosition({ left, top });
+      const gap = 6, padding = 12;
+      const left = Math.max(padding, Math.min(anchor.left, window.innerWidth - width - padding));
+      const spaceBelow = window.innerHeight - anchor.bottom - gap - padding;
+      const spaceAbove = anchor.top - gap - padding;
+      const placeBelow = spaceBelow >= 150 || spaceBelow >= spaceAbove;
+      const top = placeBelow
+        ? anchor.bottom + gap
+        : Math.max(padding, anchor.top - Math.min(height, spaceAbove) - gap);
+      const maxHeight = Math.max(140, Math.min(360, placeBelow ? spaceBelow : spaceAbove));
+      setPosition(previous =>
+        previous?.left === left && previous?.top === top && previous?.maxHeight === maxHeight
+          ? previous
+          : { left, top, maxHeight }
+      );
     };
     reposition();
     window.addEventListener("resize", reposition);
@@ -142,19 +151,15 @@ export default function TranscriptVocabulary({ lines, savedWords, onSave, onSpea
       </article>)}
     </div>
     {entry && createPortal(<div ref={popupRef} id={popupId} role="dialog" aria-modal="false" aria-label={`Thông tin từ ${entry.word}`} className="vocabulary-popover yomitan-popover"
-      style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? "visible" : "hidden" }}
+      style={{ left: position?.left ?? 0, top: position?.top ?? 0, maxHeight: position?.maxHeight, visibility: position ? "visible" : "hidden" }}
       onPointerEnter={() => { hoverRef.current = true; cancelTimers(); }}
       onPointerLeave={() => { hoverRef.current = false; leave(); }}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null) && event.relatedTarget !== activeRef.current?.anchor) dismiss(); }}>
-      <div className="vocabulary-popover-top"><span className="yomitan-title">Yomitan <span>· LinguaLive</span></span><button type="button" aria-label="Đóng bảng tra từ" onClick={() => dismiss(true)}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
+      <div className="vocabulary-popover-top"><span className="yomitan-title">Tra từ <span>· LinguaLive</span></span><button type="button" aria-label="Đóng bảng tra từ" onClick={() => dismiss(true)}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
       <YomitanEntry entry={entry} isSaved={isSaved} onSave={onSave} onSpeak={onSpeak} />
-      <p className="yomitan-reading-line"><span lang="ja">{entry.kana}</span><span>{entry.romaji}</span></p>
-      {entry.lemma && <p className="yomitan-context">Trong câu: <strong lang="ja">{entry.word}</strong></p>}
-      <section className="yomitan-usage"><h3>CÁCH DÙNG</h3><p className="vocabulary-usage">{entry.usage}</p></section>
-      <div className="vocabulary-example"><span>VÍ DỤ</span><p lang="ja">{entry.example}</p><small>{entry.exampleTranslation}</small></div>
-      <p className="yomitan-source">Nguồn nghĩa: LinguaLive · dữ liệu mẫu.</p>
-      <div className="yomitan-attribution"><a href="https://github.com/yomidevs/yomitan" target="_blank" rel="noopener noreferrer">Mã nguồn Yomitan ↗</a><a href={`${import.meta.env.BASE_URL}licenses/yomitan-GPL-3.0.txt`} target="_blank" rel="noopener noreferrer">GPL-3.0-or-later</a></div>
-      <p className="vocabulary-footnote">{pinned ? "Đang giữ bảng · Nhấn Esc hoặc bấm bên ngoài để đóng." : "Bấm vào từ để giữ bảng mở."}</p>
+      {(entry.kana || entry.romaji) && <p className="yomitan-reading-line"><span lang="ja">{entry.kana}</span><span>{entry.romaji}</span></p>}
+      {entry.usage && <section className="yomitan-usage"><h3>GHI CHÚ</h3><p className="vocabulary-usage">{entry.usage}</p></section>}
+      {entry.example && <div className="vocabulary-example"><span>VÍ DỤ</span><p lang="ja">{entry.example}</p><small>{entry.exampleTranslation}</small></div>}
     </div>, document.body)}
   </>;
 }

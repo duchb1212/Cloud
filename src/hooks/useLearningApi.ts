@@ -1,14 +1,23 @@
-import { useEffect, useRef, useState } from "react";
-import { ApiFailure, learningClient as client, type ApiProfile, type SavedWord, type StudySession, type HistoryItem, type Stats } from "../api/learning";
-import { cognitoAccessToken, cognitoLogin, cognitoSignUp, tokenExpiry } from "../api/auth";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiFailure, learningClient as client, type ApiProfile, type SavedWord, type StudySession, type HistoryItem, type Stats, type CollectionDTO, type VocabularyCreate, type RoomSnapshot } from "../api/learning";
+import { cognitoAccessToken, cognitoLogin, cognitoSignUp, tokenExpiry, cognitoAuthAction } from "../api/auth";
+import { finishStudySession } from "../api/sessionLifecycle";
 const COGNITO = import.meta.env.VITE_AUTH_MODE === "cognito";
 
 export default function useLearningApi(enabled: boolean) {
   const [profile, setProfile] = useState<ApiProfile | null>(null);
   const [words, setWords] = useState<SavedWord[]>([]);
+  const [collections, setCollections] = useState<CollectionDTO[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [active, setActive] = useState<StudySession | null>(null);
+  const activeRef = useRef<StudySession | null>(null);
+  const setCurrentSession = useCallback((session: StudySession | null) => { activeRef.current = session; setActive(session); }, []);
+  const updateRoom = useCallback((snapshot: RoomSnapshot) => {
+    const current = activeRef.current;
+    if (current?.session_id === snapshot.session.session_id && current.version <= snapshot.session.version && current.latest_seq <= snapshot.session.latest_seq) setCurrentSession(snapshot.session);
+  }, [setCurrentSession]);
+  const clearSession = useCallback((sessionId: string) => { if (activeRef.current?.session_id === sessionId) setCurrentSession(null); }, [setCurrentSession]);
   const [busy, setBusy] = useState(0);
   const [restoring, setRestoring] = useState(enabled);
   const [error, setError] = useState("");
@@ -17,9 +26,9 @@ export default function useLearningApi(enabled: boolean) {
   const lock = useRef(false);
   async function refresh() {
     const epoch = generation.current;
-    const [nextProfile, nextWords, nextHistory, nextStats] = await Promise.all([client.me(), client.words(), client.history(), client.stats()]);
+    const [nextProfile, nextWords, nextHistory, nextStats, nextCollections] = await Promise.all([client.me(), client.words(), client.history(), client.stats(), client.collections()]);
     if (epoch !== generation.current) return;
-    setProfile(nextProfile); setWords(nextWords); setHistory(nextHistory); setStats(nextStats); setUpdatedAt(new Date().toISOString());
+    setProfile(nextProfile); setWords(nextWords); setHistory(nextHistory); setStats(nextStats); setCollections(nextCollections); setUpdatedAt(new Date().toISOString());
   }
   async function run<T>(work: () => Promise<T>): Promise<T> {
     if (lock.current) throw new Error("Đang xử lý thao tác trước, vui lòng chờ.");
@@ -27,7 +36,7 @@ export default function useLearningApi(enabled: boolean) {
     try { return await work(); }
     catch (reason) {
       setError(reason instanceof Error ? reason.message : "Không thực hiện được yêu cầu.");
-      if (reason instanceof ApiFailure && (reason.status === 401 || (reason.status === 403 && reason.details.account_status))) { client.clearToken(); setProfile(null); setWords([]); setHistory([]); setStats(null); setActive(null); generation.current++; }
+      if (reason instanceof ApiFailure && (reason.status === 401 || (reason.status === 403 && reason.details.account_status))) { client.clearToken(); setProfile(null); setWords([]); setCollections([]); setHistory([]); setStats(null); setCurrentSession(null); generation.current++; }
       throw reason;
     } finally { lock.current = false; setBusy(value => value - 1); }
   }
@@ -35,43 +44,52 @@ export default function useLearningApi(enabled: boolean) {
     if (!enabled) return;
     let cancelled = false;
     void (async () => {
-      try { 
+      try {
         const restored = COGNITO
           ? await (async () => { const t = await cognitoAccessToken(); if (!t) throw new ApiFailure("Chưa đăng nhập.", 401, "AUTH_REQUIRED"); return client.authenticateCognito(t, tokenExpiry(t)); })()
           : await client.authenticate("session");
-          if (cancelled) return; setProfile(restored); await refresh();
-        //const restored = await client.authenticate("session"); if (cancelled) return; setProfile(restored); await refresh(); 
-        }
+        if (cancelled) return; setProfile(restored); await refresh();
+      }
       catch (reason) { if (!cancelled && (!(reason instanceof ApiFailure) || reason.status !== 401)) setError(reason instanceof Error ? reason.message : "Chưa kết nối API local."); }
       finally { if (!cancelled) setRestoring(false); }
     })();
     return () => { cancelled = true; generation.current++; };
   }, [enabled]);
   return {
-    profile, words, history, stats, active, updatedAt, busy: busy > 0 || restoring, restoring, error, setError,
+    profile, words, collections, history, stats, active, updatedAt, busy: busy > 0 || restoring, restoring, error, setError, updateRoom, clearSession,
     refresh: () => run(refresh),
-    //login: (email: string, password: string) => run(async () => { setProfile(await client.authenticate("login", { email, password })); await refresh(); }),
     login: (email: string, password: string) => run(async () => {
       if (COGNITO) { const t = await cognitoLogin(email, password); setProfile(await client.authenticateCognito(t, tokenExpiry(t))); }
       else setProfile(await client.authenticate("login", { email, password }));
       await refresh(); }),
-    //register: (display_name: string, email: string, password: string) => run(async () => { setProfile(await client.authenticate("register", { display_name, email, password })); await refresh(); }),
     register: (display_name: string, email: string, password: string) => run(async () => {
-      if (COGNITO) { await cognitoSignUp(email, password); throw new Error("Đã gửi mã xác nhận tới email. Hãy xác nhận rồi đăng nhập."); }
+      if (COGNITO) { await cognitoSignUp(email, password); return; }
       setProfile(await client.authenticate("register", { display_name, email, password })); await refresh(); }),
     authAction: (action: string, body: unknown = {}) => run(async () => {
-      const result = await client.authAction<{ signed_out?: boolean; accepted?: boolean; delivery_mode?: string }>(action, body);
-      if (result.signed_out) { client.clearToken(); setProfile(null); setWords([]); setHistory([]); setStats(null); setActive(null); generation.current++; }
+      const result = COGNITO
+        ? await cognitoAuthAction(action, body)
+        : await client.authAction<{ signed_out?: boolean; accepted?: boolean; delivery_mode?: string }>(action, body);
+      if (result.signed_out) { client.clearToken(); setProfile(null); setWords([]); setCollections([]); setHistory([]); setStats(null); setCurrentSession(null); generation.current++; }
       else if (action === "verification/confirm") await refresh();
       return result;
     }),
     updateProfile: (body: unknown) => run(async () => { setProfile(await client.updateProfile(body)); }),
     saveWord: (word: string) => run(async () => { await client.saveWord(word); await refresh(); }),
-    deleteWord: (word: string) => run(async () => { const record = words.find(item => item.lemma === word); if (record) await client.deleteWord(record.word_id); await refresh(); }),
-    reviewWord: (word: string, state: "learning" | "known") => run(async () => { const record = words.find(item => item.lemma === word); if (!record) throw new Error("Không tìm thấy từ đã lưu."); const updated = await client.reviewWord(record, state); setWords(items => items.map(item => item.word_id === updated.word_id ? updated : item)); }),
-    startSession: (title: string, language: string) => run(async () => { const session = await client.createSession(title, language); setActive(session); return session; }),
-    resumeSession: (id: string) => run(async () => { const session = await client.getSession(id); if (session.status !== "active") throw new Error("Phiên đã kết thúc. Hãy bắt đầu buổi học mới."); setActive(session); return session; }),
-    endSession: () => run(async () => { if (active) await client.endSession(active); setActive(null); await refresh(); }),
-    logout: () => run(async () => { if (active) { try { await client.endSession(active); } catch { /* Session history can stay active; sign-out must still be attempted. */ } } await client.logout(); generation.current++; setActive(null); setProfile(null); setWords([]); setHistory([]); setStats(null); }),
+    saveVocabulary: (body: VocabularyCreate) => run(async () => { const saved = await client.saveVocabulary(body); await refresh(); return saved; }),
+    createCollection: (title: string, language: "ja" | "zh") => run(async () => { const collection = await client.createCollection(title, language); await refresh(); return collection; }),
+    renameCollection: (collection: CollectionDTO, title: string) => run(async () => { const updated = await client.renameCollection(collection, title); await refresh(); return updated; }),
+    deleteWordRecord: (record: SavedWord) => run(async () => { await client.deleteWord(record.word_id); await refresh(); }),
+    deleteWord: (word: string) => run(async () => { const record = words.find(item => item.word_id === word) || words.find(item => item.lemma === word); if (record) await client.deleteWord(record.word_id); await refresh(); }),
+    reviewWord: (word: string, state: "learning" | "known") => run(async () => { const record = words.find(item => item.word_id === word) || words.find(item => item.lemma === word); if (!record) throw new Error("Không tìm thấy từ đã lưu."); const updated = await client.reviewWord(record, state); setWords(items => items.map(item => item.word_id === updated.word_id ? updated : item)); }),
+    startSession: (title: string, language: string) => run(async () => { if (activeRef.current) throw new Error("Hãy rời buổi học hiện tại trước khi mở phiên mới."); const session = await client.createSession(title, language); setCurrentSession(session); return session; }),
+    resumeSession: (id: string) => run(async () => { if (activeRef.current) throw new Error("Hãy rời buổi học hiện tại trước khi mở phiên mới."); const session = await client.getSession(id); if (session.status !== "active") throw new Error("Phiên đã kết thúc. Hãy bắt đầu buổi học mới."); if (session.mode !== "solo") throw new Error("Hãy mở phòng nhóm qua phần quản lý phòng học."); setCurrentSession(session); return session; }),
+    createRoom: (title: string, language: string, sharedVocabulary: boolean) => run(async () => { if (activeRef.current) throw new Error("Hãy rời buổi học hiện tại trước khi mở phòng khác."); const snapshot = await client.createRoom(title, language, sharedVocabulary); setCurrentSession(snapshot.session); return snapshot; }),
+    joinRoom: (code: string) => run(async () => { if (activeRef.current) throw new Error("Hãy rời buổi học hiện tại trước khi mở phòng khác."); const snapshot = await client.joinRoom(code); setCurrentSession(snapshot.session); return snapshot; }),
+    endSession: () => run(async () => {
+      const current = activeRef.current;
+      if (current) { await finishStudySession(current); clearSession(current.session_id); }
+      try { await refresh(); } catch { setError("Đã rời buổi học, nhưng chưa tải lại được thư viện và lịch sử."); }
+    }),
+    logout: () => run(async () => { const current = activeRef.current; if (current) { await finishStudySession(current); clearSession(current.session_id); } await client.logout(); generation.current++; setCurrentSession(null); setProfile(null); setWords([]); setCollections([]); setHistory([]); setStats(null); }),
   };
 }

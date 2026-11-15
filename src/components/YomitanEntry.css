@@ -157,21 +157,21 @@
 .yomitan-entry-root {
   --headword-list-end-space: 0;
   --headword-reading-space: 0;
-  --headword-font-size: 29px;
-  --headword-reading-font-size: 13px;
+  --headword-font-size: 24px;
+  --headword-reading-font-size: 12px;
   --headword-current-text-color: var(--ink);
   --headword-current-reading-text-color: var(--muted);
   --headword-current-furigana-text-color: var(--muted);
   --text-color-light3: var(--muted);
-  --list-padding2: 1.2em;
+  --list-padding2: 1.1em;
   color: var(--ink);
-  line-height: 1.65;
+  line-height: 1.55;
 }
 .yomitan-entry-root .entry { padding: 0; margin: 0; }
-.yomitan-entry-root .entry-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; }
-.yomitan-entry-root .actions { grid-column: 2; grid-row: 1; display: flex; align-items: flex-start; gap: 4px; padding-top: 8px; }
+.yomitan-entry-root .entry-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+.yomitan-entry-root .actions { grid-column: 2; grid-row: 1; display: flex; align-items: flex-start; gap: 4px; padding-top: 4px; }
 .yomitan-entry-root .note-actions-container, .yomitan-entry-root .action-button-container { display: flex; gap: 4px; }
-.yomitan-entry-root .action-button { width: 31px; height: 31px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--forest); cursor: pointer; }
+.yomitan-entry-root .action-button { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--forest); cursor: pointer; }
 .yomitan-entry-root .action-button:hover { background: var(--surface-elevated); border-color: var(--forest); }
 .yomitan-entry-root .action-button:focus-visible { outline: 2px solid var(--coral); outline-offset: 2px; }
 .yomitan-entry-root .action-button:disabled { opacity: .45; cursor: default; }
@@ -182,47 +182,43 @@
 .yomitan-entry-root .yomitan-save:hover { background: #315d49; }
 .yomitan-entry-root .yomitan-save[aria-disabled="true"] { color: var(--forest); background: var(--surface-elevated); border-color: var(--line); }
 .yomitan-entry-root .headword-list { grid-column: 1; grid-row: 1; min-width: 0; }
-.yomitan-entry-root .headword { display: inline-block; padding-top: 10px; }
-.yomitan-entry-root .headword-term { font-family: "Hiragino Sans", "Yu Gothic", sans-serif; font-weight: 400; line-height: 1.8; overflow-wrap: anywhere; }
+.yomitan-entry-root .headword { display: inline-block; padding-top: 4px; }
+.yomitan-entry-root .headword-term { font-family: "Hiragino Sans", "Yu Gothic", sans-serif; font-weight: 500; line-height: 1.65; overflow-wrap: anywhere; }
 .yomitan-entry-root ruby { ruby-align: center; }
-.yomitan-entry-root rt { font-size: 11px; font-weight: 400; }
+.yomitan-entry-root rt { font-size: 10px; font-weight: 400; }
 .yomitan-entry-root .headword-list-details { grid-column: 1 / -1; }
 .yomitan-entry-root .headword-list-tag-list:empty { display: none; }
-.yomitan-entry-root .inflection-rule-chains { list-style: none; margin: 6px 0 0; padding: 0; }
+.yomitan-entry-root .inflection-rule-chains { list-style: none; margin: 4px 0 0; padding: 0; }
 .yomitan-entry-root .inflection-rule-chain { font-size: 11px; color: var(--muted); }
-.yomitan-entry-root .entry-body { margin-top: 12px; }
-.yomitan-entry-root .definition-list { margin: 0; padding: 0 0 0 20px; font-size: 13px; }
+.yomitan-entry-root .entry-body { margin-top: 8px; }
+.yomitan-entry-root .definition-list { margin: 0; padding: 0 0 0 18px; font-size: 13px; }
 .yomitan-entry-root .definition-item { margin: 0; padding: 0; list-style: decimal; }
+.yomitan-entry-root .definition-item + .definition-item { margin-top: 8px; }
 .yomitan-entry-root .definition-item::marker { color: var(--muted); }
 .yomitan-entry-root .definition-item-content { min-width: 0; }
-.yomitan-entry-root .definition-tag-list { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
-.yomitan-entry-root .tag { display: inline-flex; align-items: center; font-size: 10px; border-radius: 3px; padding: 2px 6px; border: 0; background: var(--surface-elevated); color: var(--muted); line-height: 1.6; max-width: none; }
+.yomitan-entry-root .definition-tag-list { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.yomitan-entry-root .tag { display: inline-flex; align-items: center; font-size: 10px; border-radius: 3px; padding: 1px 5px; border: 0; background: var(--surface-elevated); color: var(--muted); line-height: 1.5; max-width: none; }
 .yomitan-entry-root .tag[data-category="partOfSpeech"] { background: color-mix(in srgb, #4782bb 14%, var(--surface-solid)); color: #416e97; }
+.yomitan-entry-root .tag[data-category="lingualiveSource"] { background: color-mix(in srgb, var(--forest) 8%, var(--surface-solid)); color: var(--forest); }
 [data-theme="dark"] .yomitan-entry-root .tag[data-category="partOfSpeech"] { color: #a6ceef; }
 .yomitan-entry-root .tag-label, .yomitan-entry-root .tag-label-content { padding: 0; }
 .yomitan-entry-root .gloss-list { margin: 0; padding: 0; list-style: none; }
-.yomitan-entry-root .gloss-content { font-size: 14px; line-height: 1.75; font-weight: 500; }
+.yomitan-entry-root .gloss-content { font-size: 13.5px; line-height: 1.6; font-weight: 500; }
 .yomitan-entry-root .definition-disambiguation-list[data-count="0"] { display: none; }
 .yomitan-entry-root .tag-body, .yomitan-entry-root .entry-current-indicator, .yomitan-entry-root .entry-current-indicator-icon { display: none; }
-.yomitan-render-state { font-size: 13px; color: var(--muted); padding: 18px 0; }
-.yomitan-popover { padding: 0 18px 14px; border-radius: 9px; width: min(405px, calc(100vw - 24px)); }
-.yomitan-popover .vocabulary-popover-top { border-bottom: 1px solid var(--line); margin: 0 -18px 12px; padding: 8px 12px 8px 18px; background: var(--surface-elevated); }
-.yomitan-popover .vocabulary-popover-top > .yomitan-title { font-size: 12px; letter-spacing: 0; color: var(--forest); font-weight: 700; }
+.yomitan-render-state { font-size: 12px; color: var(--muted); padding: 10px 0; margin: 0; }
+.yomitan-popover { padding: 0 14px 12px; border-radius: 10px; width: min(330px, calc(100vw - 24px)); }
+.yomitan-popover .vocabulary-popover-top { border-bottom: 1px solid var(--line); margin: 0 -14px 8px; padding: 6px 10px 6px 14px; background: var(--surface-elevated); }
+.yomitan-popover .vocabulary-popover-top > .yomitan-title { font-size: 11px; letter-spacing: 0; color: var(--forest); font-weight: 700; }
 .yomitan-title > span { color: var(--muted); font-size: 10px; font-weight: 400; }
-.yomitan-reading-line { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 12px 0 0; font-size: 11px; color: var(--muted); padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.yomitan-reading-line { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0 0; font-size: 11px; color: var(--muted); padding-top: 7px; border-top: 1px solid var(--line); }
 .yomitan-reading-line > span:last-child { color: var(--forest); }
-.yomitan-context { margin: 10px 0 0; font-size: 11px; color: var(--muted); }
-.yomitan-context strong { color: var(--ink); font-weight: 500; }
-.yomitan-usage { margin-top: 15px; }
-.yomitan-usage > h3 { margin: 0 0 6px; font-size: 9px; letter-spacing: 1px; color: var(--muted); }
-.yomitan-popover .vocabulary-example { margin: 13px 0; padding: 9px 12px; }
-.yomitan-source { margin: 8px 0; font-size: 10px; color: var(--muted); }
-.yomitan-attribution { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 12px; }
-.yomitan-attribution a { color: var(--forest); font-size: 10px; text-decoration: none; }
-.yomitan-attribution a:hover { text-decoration: underline; }
-.yomitan-popover .vocabulary-footnote { font-size: 9px; margin-top: 8px; }
+.yomitan-usage { margin-top: 9px; }
+.yomitan-usage > h3 { margin: 0 0 3px; font-size: 9px; letter-spacing: .8px; color: var(--muted); }
+.yomitan-popover .vocabulary-example { margin: 8px 0 0; padding: 7px 10px; }
+.yomitan-popover .vocabulary-example > p { margin: 4px 0 2px; font-size: 12px; }
 @media (max-width: 560px) {
-  .yomitan-popover { padding: 0 16px 12px; }
-  .yomitan-popover .vocabulary-popover-top { margin: 0 -16px 10px; padding-left: 16px; }
-  .yomitan-entry-root { --headword-font-size: 27px; }
+  .yomitan-popover { padding: 0 12px 10px; }
+  .yomitan-popover .vocabulary-popover-top { margin: 0 -12px 8px; padding-left: 12px; }
+  .yomitan-entry-root { --headword-font-size: 22px; }
 }

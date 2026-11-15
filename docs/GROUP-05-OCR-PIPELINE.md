@@ -93,59 +93,9 @@ pnpm dev --host 127.0.0.1 --port 8443
 
 Mở http://127.0.0.1:8443. App flags: OCR_ENABLED=0/1; OCR_SERVICE_URL=loopback origin; OCR_CHINESE_SERVICE_URL optional. Wrapper dev-local-api bật OCR và mặc định Chinese endpoint 8083; `OCR_ENABLED=0 ./scripts/dev-local-api` vẫn chạy API metadata khi không cần model. Không có mock/real fallback.
 
-## Kiểm thử đã chạy
 
-```bash
-./scripts/test-api
-./scripts/test-real-ocr
-node node_modules/typescript/bin/tsc --noEmit --ignoreDeprecations 5.0
-node node_modules/vite/bin/vite.js build
-```
+## Sử dụng giao diện
 
-Report [group04-05-results.json](group04-05-results.json) tách rõ:
+Đăng nhập, chọn ngôn ngữ học Nhật/Trung rồi vào Học một mình → Chọn nguồn → Mở video hoặc chia sẻ màn hình → Nhận dạng chữ. OCR hiện chữ thật trong panel/overlay; kết thúc phiên rồi mở Lịch sử để xem văn bản đã lưu. Tra từ/dịch thật và lưu từ mới qua lexicon là phần việc tiếp theo; không dùng nghĩa mẫu như output model.
 
-- HTTP/DB/API/worker tests: producer OCR synthetic có nhãn fixture.synthetic, chỉ cho APP_ENV=test. Không báo những tests này là model accuracy.
-- Production TypeScript OCR client: 8 checks qua HTTP thật + DynamoDB, gồm upload/job/polling/reference/duplicate/stale-source/end latest version. Geometry: 7 checks cho letterbox/pillarbox/resize/invalid dimensions. Đây không phải browser DOM test.
-- Model acceptance thật: **5/5** inputs tự render (Nhật ngang/dọc, Trung ngang/dọc, no-text); chạy hai model CPU thật xuyên API/worker/DB, không hardcode output model. So sánh exact text với input, raw/public schema và result references đều kiểm. Đây là smoke nhỏ, không suy ra độ chính xác tổng quát trên phim/game/nhỏ/mờ.
-- Input/output ở `.local-data/ocr-acceptance/`; test dùng bảng `lingualive-test-real-ocr-*` rồi xóa, không seed DB ứng dụng. Log raw local không commit. Report JSON bàn giao không chứa credential/capability.
-
-Để tạo lại ảnh kiểm thử cần font Nhật/Trung trên máy (mặc định font hệ thống macOS, không copy font vào repo):
-
-```bash
-application-backend/.venv/bin/python tools/integration/prepare_ocr_fixtures.py
-./scripts/test-real-ocr
-meikipop-ocr-server/.venv/bin/python tools/integration/make_ocr_demo.py
-```
-
-## Các ca bạn thao tác trên web — MANUAL_PENDING
-
-Danh sách đầy đủ file tạo/sửa nằm ở `file_changes` trong [report chung](group04-05-results.json). Các thư mục có tác dụng:
-
-| Vị trí | Vai trò |
-| --- | --- |
-| `application-backend/src/lingualive_api/` | API và worker mới, tái dùng persistence/auth hiện có |
-| `meikipop-ocr-server/src/.../providers/rapidocr/` | Adapter tiếng Trung mới, trả raw schema cũ |
-| `src/hooks/`, `src/api/`, `src/components/` | Capture, transport, geometry, OCR overlay/panel/history trong UI hiện có |
-| `tools/integration/` và `application-backend/tests/` | Test harness, generator input, model checksum và acceptance |
-| `scripts/` | Lệnh setup/chạy/kiểm thử có thể tái dùng |
-| `meikipop-ocr-server/.venv/`, `.venv-zh/`, `.local-models/` | Runtime/model private đã ignore; không đưa binary vào Git |
-| `application-backend/.local-data/ocr-acceptance/` | 5 PNG input tự render, expected text, real-results.json và 2 video thử. Không phải tài liệu/từ/lịch sử được seed vào tài khoản người dùng |
-
-Đã chạy thực tế: tạo hai venv, pip install các runtime cần thiết, tải model Nhật vào private cache, kiểm model Trung trong wheel, kiểm checksum offline 6 model, tạo input/video thử, `test-api`, `test-real-ocr`, TypeScript/build/diff-check và chạy DB/2 provider/API/Vite. Các setup scripts đóng gói lại chuỗi cài đặt đã làm; chưa chạy một lần cài hoàn toàn mới trên OS khác.
-
-1. Đăng nhập tài khoản cũ; chọn tiếng Nhật trong Cài đặt trước khi tạo phiên Solo.
-2. Vào Học một mình → Chọn nguồn học → Mở video trên máy. Có thể chọn file thử `application-backend/.local-data/ocr-acceptance/ja-demo.mp4` hoặc video của bạn. Nút play trên video là điều khiển thật.
-3. Bấm Nhận dạng chữ. Chờ panel xuất hiện chữ Nhật và overlay đúng vùng ảnh; chưa có reading/meaning thật thì hiển thị chưa có dữ liệu, không mượn câu mẫu.
-4. Pause/seek/resize browser; box giữ đúng letterbox, seek xa ẩn box cũ rồi hiện result mới. Resize độ phân giải nguồn cần bấm nhận dạng lại theo thông báo.
-5. Bấm Dừng nhận dạng; video vẫn xem được, không phát sinh request frame mới. Dừng nguồn học dừng luôn OCR và release stream/blob URL.
-6. Trong lúc đang OCR, chọn video khác/chia sẻ khác. Không hiện chữ của nguồn trước lên video mới; bấm nhận dạng cho nguồn mới.
-7. Kết thúc phiên → Lịch sử → chi tiết phiên. Văn bản OCR đọc lại từ DB/object store; reload/login lại vẫn có. Không có video playback giả.
-8. Đổi ngôn ngữ học sang Trung trước phiên mới; chọn `zh-demo.mp4`; lặp lại nhận dạng và lịch sử.
-9. Dừng riêng provider do bạn quản lý, thử OCR rồi bật lại. Có lỗi rõ ràng, không lấy dummy hoặc response mẫu; bấm lại để thử frame mới.
-10. Tài khoản B không xem được session/job/result của A. Admin account-management không có quyền internal worker để bỏ qua scope của learner API.
-11. Rời room/logout khi đang gửi; capture/timer dừng, không có stream chạy ngầm. Reload muốn tiếp tục phải chọn lại video; object URL không phải video lưu server.
-12. Kiểm tra hover/popup mẫu ở màn demo vẫn hoạt động; nguồn OCR thật không bị gán nghĩa/POS/reading giả. Tra từ thật và lưu từ OCR là việc lexicon tiếp theo.
-
-Không có công cụ browser được chia sẻ trong phiên làm việc này; chưa báo thao tác DOM/screenshot/camera/screen permission đã pass. Chưa chạy cloud, corpus lớn, tải dài hạn hoặc streaming Chime. Các giới hạn này tách khỏi kết quả local API/model đã chạy thành công.
-
-Khi chuyển AWS, giữ public IDs/schema/job/result và raw provider contract, thay object adapter local bằng S3 và worker runner tương ứng. `putFrame` hiện chặn target ngoài loopback nên cần adapter/allowlist HTTPS cho signed S3 PUT, không chỉ đổi một URL. Cognito còn cần mapping ownership từ local user_id theo tài liệu nhóm 3; Linux/cloud runtime, IAM, retention và tải thực phải kiểm riêng trước deploy.
+Khi chuyển AWS cần adapter storage/worker/Cognito và kiểm riêng IAM, retention, tải thực. Frontend hiện chặn upload ngoài loopback nên không chỉ đổi một URL thành signed S3 PUT.

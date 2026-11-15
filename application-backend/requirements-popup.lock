@@ -1,0 +1,5 @@
+# Extra offline linguistic annotation for the popup. MIT; bundled POS data.
+# https://github.com/fxsjy/jieba
+# No network/model download at application runtime.
+jieba==0.42.1
+setuptools==80.9.0

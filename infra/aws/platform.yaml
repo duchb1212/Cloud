@@ -138,10 +138,13 @@ Resources:
           TargetGroupArn: !Ref ApiTargetGroup
 
   CursorSecret:
-    Type: AWS::SecretsManager::Secret
+    Type: AWS::SSM::Parameter
     Properties:
-      Description: Shared pagination/upload signing secret
-      GenerateSecretString: { PasswordLength: 64, ExcludePunctuation: true }
+      Name: !Sub "/lingualive/${Env}/cursor-secret"
+      Type: String
+      Tier: Standard
+      Description: Shared pagination/upload signing secret (Free Tier SSM Standard parameter)
+      Value: !Sub "${OriginSecret}-${AWS::StackId}"
 
   ExecutionRole:
     Type: AWS::IAM::Role
@@ -157,7 +160,13 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              - { Effect: Allow, Action: "secretsmanager:GetSecretValue", Resource: !Ref CursorSecret }
+              - Effect: Allow
+                Action:
+                  - "ssm:GetParameters"
+                  - "ssm:GetParameter"
+                  - "secretsmanager:GetSecretValue"
+                Resource:
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/lingualive/${Env}/cursor-secret"
 
   ApiTaskRole:
     Type: AWS::IAM::Role
@@ -206,6 +215,6 @@ Outputs:
   TargetGroup: { Value: !Ref ApiTargetGroup, Export: { Name: !Sub "lingualive-${Env}-TargetGroup" } }
   ExecutionRole: { Value: !GetAtt ExecutionRole.Arn, Export: { Name: !Sub "lingualive-${Env}-ExecutionRole" } }
   ApiTaskRole: { Value: !GetAtt ApiTaskRole.Arn, Export: { Name: !Sub "lingualive-${Env}-ApiTaskRole" } }
-  CursorSecretArn: { Value: !Ref CursorSecret, Export: { Name: !Sub "lingualive-${Env}-CursorSecret" } }
+  CursorSecretArn: { Value: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/lingualive/${Env}/cursor-secret", Export: { Name: !Sub "lingualive-${Env}-CursorSecret" } }
   ApiLogs: { Value: !Ref ApiLogs, Export: { Name: !Sub "lingualive-${Env}-ApiLogs" } }
   OcrLogs: { Value: !Ref OcrLogs, Export: { Name: !Sub "lingualive-${Env}-OcrLogs" } }

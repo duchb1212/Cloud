@@ -86,32 +86,7 @@ Chọn vai trò này chỉ xuất hiện khi `import.meta.env.DEV` là true. Sta
 - `src/App.tsx`: nối vai trò dev, màn Admin, các chức năng User; giữ renderer Yomitan.
 - Tài liệu tiến độ và đánh giá OCR cập nhật để phân biệt chức năng đã có UI với phần backend còn thiếu.
 
-## 6. Kiểm tra đã chạy
-
-- `pnpm build`: đạt.
-- TypeScript: đạt với `pnpm exec tsc --noEmit --ignoreDeprecations 5.0`.
-- Lưu ý cấu hình có sẵn: người dùng đã thêm `ignoreDeprecations: "6.0"` vào tsconfig.json trước lượt này, trong khi TypeScript đang cài không chấp nhận giá trị đó. Đã dùng override dòng lệnh khi kiểm tra; không sửa hoặc hoàn tác thay đổi tsconfig của người dùng. Lệnh tsc mặc định vẫn cần giải quyết tương thích phiên bản/cấu hình riêng.
-- Chromium: chọn role preview, đăng nhập Admin; tìm/lọc user, khóa/mở khóa có lý do, tự khóa bị chặn; đóng phòng; lưu cấu hình/bảo trì; kiểm tra log; chuyển User và logout/login lại.
-- Admin không tràn ngang trang tại 390, 768, 1440 px ở tổng quan, người dùng và hệ thống; bảng cuộn riêng.
-- User solo/member: đúng điều khiển nguồn và nhóm; chat text có chuỗi giống HTML vẫn là text; ôn flashcard hoàn tất; hồ sơ cập nhật và thiết lập được lưu.
-- Tạo video WebM thử bằng canvas và xác minh mở file có metadata/chiều rộng 640 px; dừng nguồn đưa về UI mẫu.
-- Dùng canvas stream giả lập API chia sẻ để kiểm tra gắn nguồn và thu hồi track khi rời phiên. Không tự chọn màn hình thật hoặc thay quyền trình duyệt của người dùng.
-- Đăng ký mẫu kiểm tra mật khẩu không trùng/trùng; reset mẫu; xem chi tiết nhật ký trên mobile; Yomitan vẫn render được sau tích hợp.
-- Không có JavaScript pageerror trong các luồng đã chạy; kiểm tra Git không có thay đổi trong server OCR.
-
 ## 7. Việc backend cần làm tiếp
 
 Cognito và role claims thật; API user/admin với kiểm tra quyền phía server; quản lý phòng/meeting/attendee; Chime thoại/video/chat; chụp/nén/gửi frame và OCR thật; từ điển, lưu từ/ôn tập/nhật ký bền vững; số liệu/health/audit thật. Các thao tác UI mới không được coi là đã hoàn thành những hạng mục backend đó.
 
-## 8. Ảnh minh chứng
-
-- [Admin tổng quan sáng](review-assets/admin-overview-light.png)
-- [Admin tổng quan tối](review-assets/admin-overview-dark.png)
-- [Quản lý người dùng](review-assets/admin-users.png)
-- [Cấu hình/giám sát hệ thống](review-assets/admin-system.png)
-- [Admin mobile](review-assets/admin-mobile.png)
-- [Đăng nhập và chọn vai trò](review-assets/login-desktop.png)
-- [Chọn nguồn học](review-assets/user-source-picker.png)
-- [Phòng học User](review-assets/room-desktop.png)
-- [Phòng học User mobile](review-assets/room-mobile.png)
-- [Chi tiết nhật ký mobile](review-assets/user-history-detail.png)

@@ -29,6 +29,9 @@ class LocalObjectStore:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
 
+    def health(self):
+        return self.root.is_dir()
+
     @staticmethod
     def check_key(key):
         if not isinstance(key, str) or not key or len(key.encode()) > 1024 or key.startswith("/") or "\\" in key or any(part in {"", ".", ".."} for part in key.split("/")) or any(ord(c) < 32 or ord(c) == 127 for c in key):

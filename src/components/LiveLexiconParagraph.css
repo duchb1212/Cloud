@@ -1,0 +1,13 @@
+.live-lexicon-paragraph { white-space: pre-wrap; }
+.transcript-list .live-lexicon-paragraph[data-tokenized="false"] .transcript-token { padding-left: 0; padding-right: 0; }
+.live-lexicon-popover { z-index: 240; }
+.live-lexicon-popover .vocabulary-popover-top > button { font-size: 20px; line-height: 1; width: 24px; height: 24px; }
+.live-lexicon-message { padding: 6px 0; }
+.live-lexicon-message > strong { font-size: 20px; overflow-wrap: anywhere; }
+.live-lexicon-message > p { margin: 6px 0 8px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.live-lexicon-collection { display: grid; gap: 5px; margin-top: 10px; color: var(--muted); font-size: 11px; }
+.live-lexicon-collection select { width: 100%; min-height: 32px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-solid); color: var(--ink); font: inherit; font-size: 12px; }
+.live-lexicon-collection select:focus-visible { outline: 2px solid color-mix(in srgb, var(--forest) 45%, transparent); outline-offset: 2px; }
+.live-lexicon-saved { margin: 8px 0 0; color: var(--forest); font-size: 11px; }
+.live-lexicon-popover .app-inline-error { font-size: 11px; line-height: 1.6; }
+.live-lexicon-detail-state { color: var(--muted); font-size: 11px; line-height: 1.6; margin: 8px 0 0; }

@@ -250,7 +250,10 @@ function figmaErrorOverlayReplay(): Plugin {
         if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
           const type = (payload as { type?: string }).type
           if (type === 'error') {
-            lastError = payload as object
+            const message = (payload as { err?: { message?: string } }).err?.message || ''
+            if (!message.includes('node_modules/.pnpm/vite')) {
+              lastError = payload as object
+            }
           } else if (type === 'update' || type === 'full-reload') {
             lastError = null
           }

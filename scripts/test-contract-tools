@@ -1,5 +1,0 @@
-#!/bin/sh
-set -eu
-ct04_repo_dir=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
-PYTHONDONTWRITEBYTECODE=1 "${CT04_PYTHON:-python3}" -B -m unittest discover -s "$ct04_repo_dir/tools/contract-testing/tests" -v
-node --test "$ct04_repo_dir/tools/contract-testing/consumer-fixtures.test.cjs"

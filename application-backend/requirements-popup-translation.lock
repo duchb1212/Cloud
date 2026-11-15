@@ -1,0 +1,8 @@
+# Optional, offline English dictionary gloss -> Vietnamese translation.
+# Python 3.12/macOS arm64 and Linux CPU; no cloud/API key or full Argos GUI.
+# The separate Argos en_vi 1.9 model is prepared by setup-popup-translation.
+ctranslate2==4.6.0
+sentencepiece==0.2.1
+numpy==2.2.6
+PyYAML==6.0.3
+setuptools==80.9.0

@@ -30,7 +30,7 @@ Public contract vẫn `0.1.0-draft.1`, DRAFT; bundle SHA-256 `bcfd39b6a2fd85d74c
 - Throttle process/IP 10 lần/phút cho register/login/forgot/reset, 60 cho mutation local khác; 5 sai mật khẩu khóa đăng nhập tài khoản 60 giây lưu DB. Reset mật khẩu đúng mã gỡ khóa đăng nhập. Đây là local controls, chưa phải WAF/distributed production rate limiting. Forgot trả cùng envelope khi email không tồn tại; không cam kết chống mọi timing side channel.
 - Admin yêu cầu role + permission DB + active + email_verified. Khóa bản thân bị chặn. Active-admin registry cập nhật có CAS trong cùng transaction; không thể thu hồi Admin hoạt động cuối cùng. Ghi audit thành công cùng transaction trạng thái/quyền; lỗi lưu audit không được đổi tài khoản. Chưa có audit riêng cho mọi request bị từ chối hoặc auth attempts.
 
-## Chạy và thao tác nghiệm thu
+## Chạy và sử dụng
 
 Từ root repo, chỉ chạy một instance mỗi port:
 
@@ -76,16 +76,6 @@ Cấp Admin **sau khi tài khoản đã tồn tại và đã xác nhận**:
 ```
 
 Không tự chọn tài khoản thật để cấp Admin, không có mật khẩu Admin mặc định. CLI có quyền của chủ máy, không phải public API. Cấp/thu hồi quyền buộc đăng nhập lại. `revoke-admin` cuối cùng sẽ bị từ chối; tạo/xác nhận/cấp Admin thứ hai nếu cần chuyển quyền.
-
-## Kiểm thử tự động và bằng chứng
-
-Lệnh chính: `./scripts/test-api` (DB local phải chạy). Tạo/xóa riêng `lingualive-test-*`; tài khoản, OTP, dữ liệu trong tests là synthetic và mailbox tạm. Không seed bảng ứng dụng. Các test API/client thực sự chạy HTTP + DynamoDB; không dùng fake token issuer trong integration.
-
-- [Auth integration tests](../application-backend/tests/test_auth_integration.py): confirmation một lần, expiry/cooldown/attempts, reset/change password, email change, logout/family/all, legacy upgrade, role escalation, Admin lock/unlock/version/audit/last-admin/concurrency, mailbox failure, account lockout, CLI và FE consumer.
-- [FE auth harness](../tools/integration/auth-client-check.mjs): client TypeScript production, 6 kiểm tra qua HTTP thật, gồm single-flight refresh/restore và không loop khi revoke. Điều chỉnh đồng hồ client để kích hoạt refresh, không giả lập response/token.
-- 94 test cũ về foundation/persistence/learning tiếp tục chạy. Browser DOM, bố cục và thao tác trực tiếp trong bảng trên vẫn **MANUAL_PENDING**; Node client harness không phải browser UI test.
-- Kết quả lệnh/exit/count tại [bản ghi nhóm 3](group03-results.json). Lượt phát triển đầu có lỗi test đọc cookie bằng path `/` thay vì `/local-auth/session`, đã sửa đúng path; TypeScript bắt nhánh so sánh `session` không còn khả thi, đã bỏ nhánh thừa. Không nới assertions/schema hoặc giấu failure.
-- Lượt cuối: **114/114 tests, exit 0** (94 regression + 20 nhóm 3); TypeScript, Vite build và diff-check exit 0. Smoke web 8443 HTTP 200; API liveness alive; `/local-auth/session` và `/api/v1/me` qua Vite trả đúng 401 khi chưa có cookie/token. Smoke không tạo tài khoản/từ thử trong DB ứng dụng. Đã chạy DB/API/Vite local cho người dùng thử; chưa điều khiển browser DOM.
 
 ## Còn lại trước nghiệm thu AWS/production
 

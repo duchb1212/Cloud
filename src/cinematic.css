@@ -11,6 +11,8 @@
   --forest-bright: #427666;
   --coral: #ce684a;
   --ease-expo: cubic-bezier(.22, .75, .25, 1);
+  /* Match the canvas behind the page, including scroll boundaries. */
+  background: var(--page);
 }
 [data-theme="dark"] {
   --page: #0c1820;
@@ -24,10 +26,13 @@
   --forest-bright: #afdcca;
   --coral: #f49b7f;
 }
+html, body { overscroll-behavior-y: none; }
 body, [data-theme="dark"] body {
   color: var(--ink);
   background: radial-gradient(ellipse at 8% 0%, color-mix(in srgb, var(--forest) 9%, transparent), transparent 48rem), var(--page);
 }
+/* Contain the header's top margin without clipping sticky menus or shadows. */
+.app-shell { display: flow-root; }
 /* Text is readable immediately; movement is reserved for intentional interaction. */
 .split-text > span, .split-text .accent-word {
   opacity: 1;
@@ -160,6 +165,11 @@ body, [data-theme="dark"] body {
 .quick-tip { margin-top: 24px; border: 1px solid var(--line); background: transparent; border-radius: 12px; padding: 16px 20px; }
 .quick-tip > span { font-size: 12px; color: var(--muted); }
 .rotating-tip { animation: none; }
+.login-page {
+  --login-field-background: color-mix(in srgb, var(--surface-solid) 96%, var(--forest));
+  color-scheme: light;
+}
+[data-theme="dark"] .login-page { color-scheme: dark; }
 .login-page, .login-form-side { background: var(--page); }
 .login-card { border: 1px solid var(--line); border-radius: 24px; background: var(--surface-solid); box-shadow: 0 20px 60px #193a2a0c; }
 .login-card h1 { font-size: 36px; line-height: 1.2; }
@@ -168,8 +178,28 @@ body, [data-theme="dark"] body {
 .login-visual > img { filter: saturate(.85) contrast(1.08); }
 .visual-copy blockquote { font-size: clamp(28px,3.2vw,45px); line-height: 1.25; }
 .caption-chip { border-color: #ffffff30; background: #102c37a6; box-shadow: 0 5px 25px #0002; }
-.login-input { border-radius: 10px; border-color: var(--line); transition: border-color 180ms, box-shadow 180ms; }
-.login-input:focus-within { border-color: var(--forest); box-shadow: 0 0 0 3px color-mix(in srgb,var(--forest) 12%,transparent); }
+.login-input { border-radius: 10px; border-color: var(--line); background: var(--login-field-background); transition: border-color 180ms; }
+/* Keep one quiet focus border around the field, without the legacy gradient. */
+.login-input::before { content: none; }
+.login-page .login-input:focus-within {
+  border-color: color-mix(in srgb, var(--forest) 55%, var(--surface-solid));
+  background: var(--login-field-background);
+  box-shadow: none;
+  transform: none;
+}
+.login-page .login-input input {
+  color: var(--ink);
+  caret-color: var(--ink);
+  background: transparent;
+}
+.login-page .login-input input:focus-visible { outline: none; }
+/* Cover the browser's autofill tint with the same surface in either theme. */
+.login-page .login-input input:is(:autofill, :-webkit-autofill) {
+  -webkit-text-fill-color: var(--ink);
+  caret-color: var(--ink);
+  -webkit-box-shadow: 0 0 0 1000px var(--login-field-background) inset;
+  box-shadow: 0 0 0 1000px var(--login-field-background) inset;
+}
 .login-submit, .primary-action, .dialog-submit, .review-button { border-radius: 10px; background: #315d51; background-size: auto; box-shadow: 0 4px 12px #163c2b18; transition: background 180ms, box-shadow 180ms; }
 .login-submit::before, .primary-action::before, .social-logins button::after { display: none; }
 .login-submit:hover, .primary-action:hover, .dialog-submit:hover, .review-button:hover { background: #3b7161; box-shadow: 0 5px 18px #163c2b25; }
@@ -221,6 +251,8 @@ body, [data-theme="dark"] body {
 .collection-card:hover::before { transform: rotate(2deg) translate(3px,1px); }
 .collection-card:hover::after { transform: rotate(-2deg) translate(-3px,2px); }
 button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid var(--coral); outline-offset: 4px; }
+.login-page :is(button, a, input, select, textarea):focus:not(:focus-visible) { outline: none; }
+.login-page :is(button, a, select, textarea):focus-visible { outline-color: var(--forest); }
 /* Explicit theme rules override the legacy dark selectors without changing layout. */
 [data-theme="dark"] .login-page, [data-theme="dark"] .login-form-side { color: var(--ink); background: var(--page); }
 [data-theme="dark"] .side-panel, [data-theme="dark"] .call-bar, [data-theme="dark"] .login-card,
@@ -238,8 +270,9 @@ button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid
 [data-theme="dark"] .transcript-list article.current { background: color-mix(in srgb,var(--coral) 7%,var(--surface-solid)); }
 [data-theme="dark"] .transcript-list article span { color: var(--forest); }
 [data-theme="dark"] .vocab-section { background: transparent; border-color: var(--line); }
-[data-theme="dark"] .login-input, [data-theme="dark"] .social-logins button { background: var(--surface-solid); border-color: var(--line); }
-[data-theme="dark"] .login-input input, [data-theme="dark"] .room-dialog input, [data-theme="dark"] .room-dialog select { color: var(--ink); background: var(--surface-solid); }
+[data-theme="dark"] .login-input { background: var(--login-field-background); border-color: var(--line); }
+[data-theme="dark"] .social-logins button { background: var(--surface-solid); border-color: var(--line); }
+[data-theme="dark"] .room-dialog input, [data-theme="dark"] .room-dialog select { color: var(--ink); background: var(--surface-solid); }
 [data-theme="dark"] .call-controls, [data-theme="dark"] .call-controls > button { background: var(--surface-elevated); border-color: var(--line); }
 [data-theme="dark"] .word-card:hover, [data-theme="dark"] .word-card.selected { border-color: var(--coral); background: var(--surface-elevated); }
 @media (hover:hover) and (pointer:fine) {

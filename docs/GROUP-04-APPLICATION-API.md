@@ -48,20 +48,9 @@ Các public operations khác còn trả lỗi chưa cấu hình có chủ đích
 | [app.py](../application-backend/src/lingualive_api/app.py) | Giữ ranh giới authority giữa learner API và internal worker |
 | [idempotency.py](../application-backend/src/lingualive_api/persistence/idempotency.py) | Release có fencing cho pending reservation thất bại |
 
-Không đổi physical table/GSI/model version hoặc reset dữ liệu. Primitive records bổ sung: `LOCAL_ROOM#MEMBER_COUNT`, `LOCAL_OCR#SLOT`, `LOCAL_OCR#FRAME_ORDER`. Domain rows tiếp tục qua catalog/schema gốc. Tất cả test tạo/xóa bảng `lingualive-test-*`, không seed account/room/job vào bảng ứng dụng.
+Không đổi physical table/GSI/model version hoặc reset dữ liệu. Primitive records bổ sung: `LOCAL_ROOM#MEMBER_COUNT`, `LOCAL_OCR#SLOT`, `LOCAL_OCR#FRAME_ORDER`. Domain rows tiếp tục qua catalog/schema gốc.
 
-## Kiểm thử và sử dụng
 
-```bash
-# DB phải đang chạy; không chạy thêm instance trên cùng port.
-./scripts/test-api
-# Khi chỉ kiểm module đang sửa:
-./scripts/test-api -k BusinessIntegrationTests
-./scripts/test-api -k MediaIntegrationTests
-```
+## Sử dụng
 
-[Business tests](../application-backend/tests/test_business_integration.py) kiểm room create/join/leave/rejoin/close, quyền host/member, meeting unavailable, idempotency, collection version/scope/word_count. [Media tests](../application-backend/tests/test_media_integration.py) kiểm API/worker/DB, consumer TypeScript và các lỗi/stale/duplicate. Kết quả thực ở [report chung](group04-05-results.json); không đổi kết quả lịch sử nhóm 1–3 thành kết quả mới.
-
-FE đã nối **Solo source/upload/job/polling/result và xem chữ trong history**. UI nhóm vẫn báo chưa sẵn sàng vì chưa nối meeting/media; phòng metadata API pass không có nghĩa gọi nhóm/chat pass. Collections API được kiểm qua HTTP; UI bộ từ tùy chỉnh chưa nối, không coi các deck minh họa là collection DB.
-
-Các mục còn thuộc bước sau: lexicon thật để lưu từ OCR/occurrences, shared vocabulary; Chime/presence/realtime và host reconnect policy; recording/playback; Admin business API; chốt quy tắc streak/weekly goal và thời lượng nhiều lần rejoin; retention và AWS adapter/IAM/HTTPS/Cognito. Không tự đổi những mục đó thành completed từ kết quả local này.
+Khởi động bằng [local setup](LOCAL-SETUP.md); dùng tài khoản thật, mở phiên Solo và chọn video để nhận dạng. Module meeting/media/recording chưa có phải báo unavailable, không trả credentials hoặc kết quả giả.

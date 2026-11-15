@@ -1,5 +1,8 @@
 *
 !application-backend/requirements.lock
+!application-backend/requirements-lexicon.lock
+!application-backend/requirements-popup.lock
+!application-backend/requirements-popup-translation.lock
 !application-backend/src
 !application-backend/schema
 !contracts

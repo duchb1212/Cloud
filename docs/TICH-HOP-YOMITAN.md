@@ -51,17 +51,3 @@ Yomitan dùng **GPL-3.0-or-later**, đã giữ copyright/header và full license
 
 Khi phân phối bản frontend có mã GPL này, cần đi kèm các thông báo và đáp ứng điều kiện về mã nguồn tương ứng của bản kết hợp theo giấy phép. Link upstream không thay thế mã nguồn của những phần đã sửa tại dự án. Phần OCR server riêng không bị chỉnh giấy phép trong lượt này. Nguồn chuẩn: [LICENSE upstream](https://github.com/yomidevs/yomitan/blob/ee81f8dcf13e985bb4d7961009fb49a764b4d924/LICENSE), [README snapshot](../third_party/yomitan/README.md).
 
-## 6. Kiểm tra
-
-- TypeScript và Vite build đạt; renderer được bundle vào web, template được import `?raw`.
-- Xác minh hashes: 24 tệp upstream giữ nguyên, duy nhất `display-generator.js` có patch được mô tả.
-- Chromium: renderer tạo ruby/furigana thật, giữ câu transcript; hover/chuyển chuột sang bảng, click giữ, loại từ/dạng gốc, lưu không trùng, gọi phát âm thường/chậm, Escape/focus/bàn phím và gỡ bảng khi đổi tab đều hoạt động.
-- Kiểm tra đầy đủ 18 mục từ; glossary có chuỗi giống HTML vẫn là text, không tạo phần tử img hoặc thực thi handler.
-- Kiểm tra sáng/tối và popup nằm trong viewport mobile 390×844; không có JavaScript pageerror trong các luồng đã chạy.
-- Phát âm chỉ kiểm tra lời gọi API, không chứng nhận chất lượng âm thanh/giọng đọc trên thiết bị người dùng.
-
-Ảnh minh chứng:
-
-- [Popup sáng](review-assets/yomitan-popup-light.png)
-- [Popup tối](review-assets/yomitan-popup-dark.png)
-- [Popup mobile](review-assets/yomitan-popup-mobile.png)
