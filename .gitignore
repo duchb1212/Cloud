@@ -23,3 +23,9 @@ logs/
 # beside it.
 /.plugins/
 /.opencode-skills/
+
+.vs/
+
+aws.env
+.lingualive-origin-secret
+*.secret
