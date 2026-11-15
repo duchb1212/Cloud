@@ -96,7 +96,7 @@ class Settings:
                 #if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "::1"} or not parsed.port or parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password:
                     #raise ValueError()
                 allowed_host = parsed.hostname in {"127.0.0.1", "::1"} or (
-                    cloud and parsed.hostname and parsed.hostname.endswith(".lingualive.local"))
+                    cloud and parsed.hostname and parsed.hostname.endswith((".lingualive.local", ".local")))
                 if parsed.scheme != "http" or not allowed_host or not parsed.port or parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password:
                     raise ValueError()
                 #

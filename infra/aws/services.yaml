@@ -13,13 +13,20 @@ Parameters:
   UserPoolClientId: { Type: String }
   ApiDesiredCount: { Type: Number, Default: 1 }
   OcrDesiredCount: { Type: Number, Default: 1 }
+  VpcId: { Type: String, Default: "vpc-09e54c1afe7c791e7" }
 
 Resources:
+  OcrNamespace:
+    Type: AWS::ServiceDiscovery::PrivateDnsNamespace
+    Properties:
+      Name: !Sub "lingualive-${Env}.local"
+      Vpc: !Ref VpcId
+
   OcrDiscovery:
     Type: AWS::ServiceDiscovery::Service
     Properties:
       Name: ocr
-      NamespaceId: { "Fn::ImportValue": !Sub "lingualive-${Env}-Namespace" }
+      NamespaceId: !GetAtt OcrNamespace.Id
       DnsConfig:
         RoutingPolicy: MULTIVALUE
         DnsRecords: [{ Type: A, TTL: 10 }]
@@ -84,7 +91,7 @@ Resources:
             - { Name: COGNITO_CLIENT_ID, Value: !Ref UserPoolClientId }
             - { Name: ALLOWED_ORIGINS, Value: !Ref FrontendOrigin }
             - { Name: OCR_ENABLED, Value: "1" }
-            - { Name: OCR_SERVICE_URL, Value: "http://ocr.lingualive.local:8080" }
+            - { Name: OCR_SERVICE_URL, Value: !Sub "http://ocr.lingualive-${Env}.local:8080" }
           Secrets:
             - { Name: CURSOR_SECRET, ValueFrom: { "Fn::ImportValue": !Sub "lingualive-${Env}-CursorSecret" } }
           LogConfiguration:
