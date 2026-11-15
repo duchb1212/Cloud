@@ -1,0 +1,273 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: LinguaLive monitoring - SNS email alerts, alarms, log metric filters, dashboard
+
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+  AlertEmail:
+    Type: String
+    Description: Email that receives alarm notifications
+  AlbFullName:
+    Type: String
+    Description: LoadBalancer dimension value, e.g. app/linguali-Alb-xxxx/0123456789abcdef
+  TargetGroupFullName:
+    Type: String
+    Description: TargetGroup dimension value, e.g. targetgroup/name/0123456789abcdef
+  ActionsEnabled:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Set to false while the services are intentionally stopped
+
+Resources:
+  Topic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "lingualive-${Env}-alerts"
+
+  EmailSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref Topic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # ---------- Log metric filters (API logs are JSON lines with event/status/duration_ms) ----------
+  StartupFailedFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Sub "/lingualive/${Env}/api"
+      FilterPattern: '"STARTUP_FAILED"'
+      MetricTransformations:
+        - MetricNamespace: LinguaLive
+          MetricName: StartupFailed
+          MetricValue: "1"
+          DefaultValue: 0
+
+  OcrErrorFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Sub "/lingualive/${Env}/ocr"
+      FilterPattern: '?ERROR ?Traceback'
+      MetricTransformations:
+        - MetricNamespace: LinguaLive
+          MetricName: OcrErrors
+          MetricValue: "1"
+          DefaultValue: 0
+
+  Api5xxLogFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Sub "/lingualive/${Env}/api"
+      FilterPattern: '{ $.event = "http_request" && $.status >= 500 }'
+      MetricTransformations:
+        - MetricNamespace: LinguaLive
+          MetricName: Api5xxLogged
+          MetricValue: "1"
+          DefaultValue: 0
+
+  # ---------- Alarms ----------
+  Alb5xx:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "lingualive-${Env}-alb-5xx"
+      AlarmDescription: API returned 5xx responses
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions:
+        - { Name: LoadBalancer, Value: !Ref AlbFullName }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      ActionsEnabled: !Ref ActionsEnabled
+      AlarmActions: [!Ref Topic]
+      OKActions: [!Ref Topic]
+
+  NoHealthyApi:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "lingualive-${Env}-no-healthy-api"
+      AlarmDescription: No healthy API task behind the load balancer
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Dimensions:
+        - { Name: TargetGroup, Value: !Ref TargetGroupFullName }
+        - { Name: LoadBalancer, Value: !Ref AlbFullName }
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      ActionsEnabled: !Ref ActionsEnabled
+      AlarmActions: [!Ref Topic]
+      OKActions: [!Ref Topic]
+
+  SlowApi:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "lingualive-${Env}-slow-api"
+      AlarmDescription: p95 response time above 4 seconds
+      Namespace: AWS/ApplicationELB
+      MetricName: TargetResponseTime
+      Dimensions:
+        - { Name: LoadBalancer, Value: !Ref AlbFullName }
+      ExtendedStatistic: p95
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 4
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      ActionsEnabled: !Ref ActionsEnabled
+      AlarmActions: [!Ref Topic]
+
+  OcrMemoryHigh:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "lingualive-${Env}-ocr-memory"
+      AlarmDescription: OCR task memory above 85 percent (task has 2 GB)
+      Namespace: AWS/ECS
+      MetricName: MemoryUtilization
+      Dimensions:
+        - { Name: ClusterName, Value: !Sub "lingualive-${Env}" }
+        - { Name: ServiceName, Value: ocr }
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 85
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      ActionsEnabled: !Ref ActionsEnabled
+      AlarmActions: [!Ref Topic]
+
+  OcrCpuHigh:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "lingualive-${Env}-ocr-cpu"
+      AlarmDescription: OCR CPU above 80 percent for 10 minutes
+      Namespace: AWS/ECS
+      MetricName: CPUUtilization
+      Dimensions:
+        - { Name: ClusterName, Value: !Sub "lingualive-${Env}" }
+        - { Name: ServiceName, Value: ocr }
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      ActionsEnabled: !Ref ActionsEnabled
+      AlarmActions: [!Ref Topic]
+
+  ApiMemoryHigh:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "lingualive-${Env}-api-memory"
+      AlarmDescription: API task memory above 85 percent (task has 1 GB)
+      Namespace: AWS/ECS
+      MetricName: MemoryUtilization
+      Dimensions:
+        - { Name: ClusterName, Value: !Sub "lingualive-${Env}" }
+        - { Name: ServiceName, Value: api }
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 85
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      ActionsEnabled: !Ref ActionsEnabled
+      AlarmActions: [!Ref Topic]
+
+  StartupFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "lingualive-${Env}-startup-failed"
+      AlarmDescription: API container logged STARTUP_FAILED (config or contract bundle problem)
+      Namespace: LinguaLive
+      MetricName: StartupFailed
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      ActionsEnabled: !Ref ActionsEnabled
+      AlarmActions: [!Ref Topic]
+
+  OcrErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "lingualive-${Env}-ocr-errors"
+      AlarmDescription: OCR service logged errors
+      Namespace: LinguaLive
+      MetricName: OcrErrors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      ActionsEnabled: !Ref ActionsEnabled
+      AlarmActions: [!Ref Topic]
+
+  # ---------- Dashboard ----------
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "lingualive-${Env}"
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            { "type": "metric", "x": 0, "y": 0, "width": 12, "height": 6,
+              "properties": { "title": "Requests, 4xx, 5xx", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+                "metrics": [
+                  ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", "${AlbFullName}"],
+                  ["AWS/ApplicationELB", "HTTPCode_Target_4XX_Count", "LoadBalancer", "${AlbFullName}"],
+                  ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "LoadBalancer", "${AlbFullName}"]
+                ] } },
+            { "type": "metric", "x": 12, "y": 0, "width": 12, "height": 6,
+              "properties": { "title": "Response time p95 and average", "region": "${AWS::Region}", "period": 300,
+                "metrics": [
+                  ["AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", "${AlbFullName}", { "stat": "p95" }],
+                  ["AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", "${AlbFullName}", { "stat": "Average" }]
+                ] } },
+            { "type": "metric", "x": 0, "y": 6, "width": 8, "height": 6,
+              "properties": { "title": "Healthy API tasks", "region": "${AWS::Region}", "stat": "Minimum", "period": 60,
+                "metrics": [
+                  ["AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", "${TargetGroupFullName}", "LoadBalancer", "${AlbFullName}"]
+                ] } },
+            { "type": "metric", "x": 8, "y": 6, "width": 8, "height": 6,
+              "properties": { "title": "CPU by service", "region": "${AWS::Region}", "stat": "Average", "period": 300,
+                "metrics": [
+                  ["AWS/ECS", "CPUUtilization", "ClusterName", "lingualive-${Env}", "ServiceName", "api"],
+                  ["AWS/ECS", "CPUUtilization", "ClusterName", "lingualive-${Env}", "ServiceName", "ocr"]
+                ] } },
+            { "type": "metric", "x": 16, "y": 6, "width": 8, "height": 6,
+              "properties": { "title": "Memory by service", "region": "${AWS::Region}", "stat": "Average", "period": 300,
+                "metrics": [
+                  ["AWS/ECS", "MemoryUtilization", "ClusterName", "lingualive-${Env}", "ServiceName", "api"],
+                  ["AWS/ECS", "MemoryUtilization", "ClusterName", "lingualive-${Env}", "ServiceName", "ocr"]
+                ] } },
+            { "type": "metric", "x": 0, "y": 12, "width": 12, "height": 6,
+              "properties": { "title": "Errors from logs", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+                "metrics": [
+                  ["LinguaLive", "Api5xxLogged"],
+                  ["LinguaLive", "OcrErrors"],
+                  ["LinguaLive", "StartupFailed"]
+                ] } },
+            { "type": "log", "x": 12, "y": 12, "width": 12, "height": 6,
+              "properties": { "title": "Latest API errors", "region": "${AWS::Region}",
+                "query": "SOURCE '/lingualive/${Env}/api' | fields @timestamp, status, operation_id, request_id | filter status >= 500 | sort @timestamp desc | limit 20",
+                "view": "table" } }
+          ]
+        }
+
+Outputs:
+  TopicArn:
+    Value: !Ref Topic
+  DashboardName:
+    Value: !Ref Dashboard

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiFailure, learningClient as client, type ApiProfile, type SavedWord, type StudySession, type HistoryItem, type Stats } from "../api/learning";
-import { cognitoAccessToken, cognitoLogin, cognitoSignUp, tokenExpiry } from "../api/auth";
+import { cognitoAccessToken, cognitoLogin, cognitoSignUp, tokenExpiry, cognitoAuthAction } from "../api/auth";
 const COGNITO = import.meta.env.VITE_AUTH_MODE === "cognito";
 
 export default function useLearningApi(enabled: boolean) {
@@ -56,11 +56,17 @@ export default function useLearningApi(enabled: boolean) {
       else setProfile(await client.authenticate("login", { email, password }));
       await refresh(); }),
     //register: (display_name: string, email: string, password: string) => run(async () => { setProfile(await client.authenticate("register", { display_name, email, password })); await refresh(); }),
+    //register: (display_name: string, email: string, password: string) => run(async () => {
+      //if (COGNITO) { await cognitoSignUp(email, password); throw new Error("Đã gửi mã xác nhận tới email. Hãy xác nhận rồi đăng nhập."); }
+      //setProfile(await client.authenticate("register", { display_name, email, password })); await refresh(); }),
     register: (display_name: string, email: string, password: string) => run(async () => {
-      if (COGNITO) { await cognitoSignUp(email, password); throw new Error("Đã gửi mã xác nhận tới email. Hãy xác nhận rồi đăng nhập."); }
+      if (COGNITO) { await cognitoSignUp(email, password); return; }
       setProfile(await client.authenticate("register", { display_name, email, password })); await refresh(); }),
     authAction: (action: string, body: unknown = {}) => run(async () => {
-      const result = await client.authAction<{ signed_out?: boolean; accepted?: boolean; delivery_mode?: string }>(action, body);
+      //const result = await client.authAction<{ signed_out?: boolean; accepted?: boolean; delivery_mode?: string }>(action, body);
+      const result = COGNITO
+        ? await cognitoAuthAction(action, body)
+        : await client.authAction<{ signed_out?: boolean; accepted?: boolean; delivery_mode?: string }>(action, body);
       if (result.signed_out) { client.clearToken(); setProfile(null); setWords([]); setHistory([]); setStats(null); setActive(null); generation.current++; }
       else if (action === "verification/confirm") await refresh();
       return result;

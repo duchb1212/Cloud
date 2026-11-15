@@ -11,7 +11,7 @@ import logging
 from pathlib import Path
 import time
 import warnings
-
+import hmac
 from aiohttp import web
 from PIL import Image, UnidentifiedImageError
 
@@ -102,6 +102,16 @@ def create_app(provider, max_workers=1, *, timeout_s=20, allowed_origins=()):
     if max_workers < 1 or timeout_s <= 0:
         raise ValueError("Invalid OCR runtime limit")
     app = web.Application(client_max_size=MAX_ENVELOPE_BYTES)
+    #new
+    async def internal_token_middleware(request, handler):
+        expected = os.environ.get("OCR_INTERNAL_TOKEN", "")
+        # Bỏ qua kiểm tra cho route health check
+        if expected and request.path != "/health":
+            token_header = request.headers.get("X-Internal-Token", "")
+            if not hmac.compare_digest(token_header, expected):
+                return web.json_response({"error": "unauthorized"}, status=401)
+        return await handler(request)
+    app = web.Application(client_max_size=MAX_ENVELOPE_BYTES, middlewares=[internal_token_middleware])
     # The provider instance is shared, so admit exactly one inference globally.
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="local-ocr")
     state = {"busy": False, "closing": False}
