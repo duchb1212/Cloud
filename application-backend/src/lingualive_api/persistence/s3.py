@@ -16,8 +16,16 @@ class S3ObjectStore:
     def __init__(self, bucket, region):
         self.bucket = bucket
         self.client = boto3.session.Session(region_name=region).client(
-            "s3", config=Config(signature_version="s3v4", connect_timeout=3, read_timeout=10,
-                                retries={"max_attempts": 5, "mode": "standard"}))
+            "s3",
+            endpoint_url=f"https://s3.{region}.amazonaws.com",
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "virtual"},
+                connect_timeout=3,
+                read_timeout=10,
+                retries={"max_attempts": 5, "mode": "standard"},
+            ),
+        )
 
     check_key = staticmethod(LocalObjectStore.check_key)
 

@@ -170,13 +170,13 @@ class LearningClient {
     //new
   async putFrame(upload: FrameUpload, content: Blob, signal?: AbortSignal) {
     const url = new URL(upload.upload.url);
-    const bucket = import.meta.env.VITE_S3_BUCKET as string | undefined;
+    const bucket = (import.meta.env.VITE_S3_BUCKET as string | undefined)?.trim();
     const local = url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
         && url.pathname.startsWith("/local-uploads/") && !url.search && !url.hash;
-    const s3 = !!bucket && url.protocol === "https:"
-        && /^[a-z0-9.-]+\.s3[.-][a-z0-9-]*\.?amazonaws\.com$/.test(url.hostname)
-        && url.hostname.startsWith(bucket + ".s3")
-        && url.pathname.startsWith("/frames/tmp/") && !url.hash;
+    const isAwsS3Host = /^(?:[a-z0-9.-]+\.)?s3[.-][a-z0-9.-]*amazonaws\.com$/i.test(url.hostname);
+    const hasFramesPath = url.pathname.startsWith("/frames/tmp/") || /^\/[a-z0-9.-]+\/frames\/tmp\//i.test(url.pathname);
+    const bucketMatches = !bucket || url.hostname.startsWith(bucket + ".s3") || url.pathname.startsWith("/" + bucket + "/frames/tmp/");
+    const s3 = url.protocol === "https:" && isAwsS3Host && hasFramesPath && bucketMatches && !url.hash;
     if ((!local && !s3) || url.username || url.password || upload.upload.method !== "PUT")
         throw new ApiFailure("Địa chỉ tải frame không được hỗ trợ.", 502, "INVALID_RESPONSE");
     const controller = new AbortController(), abort = () => controller.abort();

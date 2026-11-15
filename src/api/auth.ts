@@ -63,10 +63,14 @@ export function cognitoResendCode(email: string) {
 }
 
 export function cognitoLogin(email: string, password: string) {
-  const user = new CognitoUser({ Username: email.trim(), Pool: getPool() });
+  const cleanEmail = email.trim();
+  const user = new CognitoUser({ Username: cleanEmail, Pool: getPool() });
   return new Promise<string>((resolve, reject) =>
-    user.authenticateUser(new AuthenticationDetails({ Username: email.trim(), Password: password }), {
-      onSuccess: (s) => resolve(s.getAccessToken().getJwtToken()),
+    user.authenticateUser(new AuthenticationDetails({ Username: cleanEmail, Password: password }), {
+      onSuccess: (s) => {
+        try { localStorage.setItem("lingualive-last-email", cleanEmail.toLowerCase()); } catch { /* ignore */ }
+        resolve(s.getIdToken()?.getJwtToken() || s.getAccessToken().getJwtToken());
+      },
       onFailure: (e) => reject(fail(e)),
       newPasswordRequired: () => reject(new Error("Tài khoản cần đổi mật khẩu lần đầu.")),
     }));
@@ -77,7 +81,7 @@ export function cognitoAccessToken() {
   return new Promise<string | null>((resolve) => {
     if (!user) return resolve(null);
     user.getSession((err: Error | null, session: any) =>
-      resolve(err || !session?.isValid() ? null : session.getAccessToken().getJwtToken()));
+      resolve(err || !session?.isValid() ? null : (session.getIdToken()?.getJwtToken() || session.getAccessToken().getJwtToken())));
   });
 }
 
@@ -85,9 +89,23 @@ export function cognitoLogout() {
   getPool().getCurrentUser()?.signOut();
 }
 
+export function tokenClaims(jwt: string): { exp?: number; email?: string; name?: string; sub?: string } {
+  try {
+    const base64 = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const json = decodeURIComponent(
+      atob(base64)
+        .split("")
+        .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+        .join(""),
+    );
+    return JSON.parse(json);
+  } catch {
+    return {};
+  }
+}
+
 export function tokenExpiry(jwt: string): number {
-  try { return JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).exp as number; }
-  catch { return 0; }
+  return tokenClaims(jwt).exp || 0;
 }
 
 export function cognitoForgotPassword(email: string) {

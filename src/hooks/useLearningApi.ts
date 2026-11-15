@@ -1,7 +1,39 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiFailure, learningClient as client, type ApiProfile, type SavedWord, type StudySession, type HistoryItem, type Stats, type CollectionDTO, type VocabularyCreate, type RoomSnapshot } from "../api/learning";
-import { IS_COGNITO as COGNITO, cognitoAccessToken, cognitoLogin, cognitoSignUp, tokenExpiry, cognitoAuthAction } from "../api/auth";
+import { IS_COGNITO as COGNITO, cognitoAccessToken, cognitoLogin, cognitoSignUp, tokenClaims, tokenExpiry, cognitoAuthAction } from "../api/auth";
 import { finishStudySession } from "../api/sessionLifecycle";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function normalizeProfile(rawProfile: ApiProfile, jwt?: string | null, fallbackEmail?: string): Promise<ApiProfile> {
+  if (!COGNITO) return rawProfile;
+  const claims = jwt ? tokenClaims(jwt) : {};
+  const realEmail = (claims.email || fallbackEmail || localStorage.getItem("lingualive-last-email") || "").trim();
+  const pendingKey = realEmail ? `lingualive-pending-name:${realEmail.toLowerCase()}` : "";
+  const pendingName = (pendingKey ? localStorage.getItem(pendingKey)?.trim() : "") || claims.name?.trim() || "";
+  const subPart = rawProfile.user_id.replace(/^cognito:/, "");
+  const isUuidName = !rawProfile.display_name || rawProfile.display_name === subPart || UUID_RE.test(rawProfile.display_name);
+  const desiredName = pendingName || (isUuidName && realEmail ? realEmail.split("@")[0] : "");
+
+  let nextProfile = rawProfile;
+  if (desiredName && nextProfile.display_name !== desiredName) {
+    try {
+      nextProfile = await client.updateProfile({
+        display_name: desiredName.slice(0, 60),
+        timezone: nextProfile.timezone,
+        learning_language: nextProfile.learning_language,
+        expected_version: nextProfile.version,
+      });
+      if (pendingKey && pendingName) localStorage.removeItem(pendingKey);
+    } catch {
+      nextProfile = { ...nextProfile, display_name: desiredName.slice(0, 60) };
+    }
+  }
+  if (realEmail && (!nextProfile.email || nextProfile.email.endsWith("@cognito.invalid"))) {
+    nextProfile = { ...nextProfile, email: realEmail, email_verified: true };
+  }
+  return nextProfile;
+}
 
 export default function useLearningApi(enabled: boolean) {
   const [profile, setProfile] = useState<ApiProfile | null>(null);
@@ -25,7 +57,9 @@ export default function useLearningApi(enabled: boolean) {
   const lock = useRef(false);
   async function refresh() {
     const epoch = generation.current;
-    const [nextProfile, nextWords, nextHistory, nextStats, nextCollections] = await Promise.all([client.me(), client.words(), client.history(), client.stats(), client.collections()]);
+    const [rawProfile, nextWords, nextHistory, nextStats, nextCollections] = await Promise.all([client.me(), client.words(), client.history(), client.stats(), client.collections()]);
+    const token = COGNITO ? await cognitoAccessToken() : null;
+    const nextProfile = await normalizeProfile(rawProfile, token);
     if (epoch !== generation.current) return;
     setProfile(nextProfile); setWords(nextWords); setHistory(nextHistory); setStats(nextStats); setCollections(nextCollections); setUpdatedAt(new Date().toISOString());
   }
@@ -45,7 +79,7 @@ export default function useLearningApi(enabled: boolean) {
     void (async () => {
       try {
         const restored = COGNITO
-          ? await (async () => { const t = await cognitoAccessToken(); if (!t) throw new ApiFailure("Chưa đăng nhập.", 401, "AUTH_REQUIRED"); return client.authenticateCognito(t, tokenExpiry(t)); })()
+          ? await (async () => { const t = await cognitoAccessToken(); if (!t) throw new ApiFailure("Chưa đăng nhập.", 401, "AUTH_REQUIRED"); const p = await client.authenticateCognito(t, tokenExpiry(t)); return normalizeProfile(p, t); })()
           : await client.authenticate("session");
         if (cancelled) return; setProfile(restored); await refresh();
       }
@@ -60,21 +94,8 @@ export default function useLearningApi(enabled: boolean) {
     login: (email: string, password: string) => run(async () => {
       if (COGNITO) {
         const t = await cognitoLogin(email, password);
-        let nextProfile = await client.authenticateCognito(t, tokenExpiry(t));
-        const pendingKey = `lingualive-pending-name:${email.trim().toLowerCase()}`;
-        const pendingName = localStorage.getItem(pendingKey)?.trim();
-        if (pendingName && nextProfile.display_name !== pendingName) {
-          try {
-            nextProfile = await client.updateProfile({
-              display_name: pendingName,
-              timezone: nextProfile.timezone,
-              learning_language: nextProfile.learning_language,
-              version: nextProfile.version,
-            });
-            localStorage.removeItem(pendingKey);
-          } catch { /* Keep provisioned profile if update fails */ }
-        }
-        setProfile(nextProfile);
+        const rawProfile = await client.authenticateCognito(t, tokenExpiry(t));
+        setProfile(await normalizeProfile(rawProfile, t, email));
       } else {
         setProfile(await client.authenticate("login", { email, password }));
       }
