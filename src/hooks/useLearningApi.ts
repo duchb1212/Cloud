@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiFailure, learningClient as client, type ApiProfile, type SavedWord, type StudySession, type HistoryItem, type Stats, type CollectionDTO, type VocabularyCreate, type RoomSnapshot } from "../api/learning";
-import { cognitoAccessToken, cognitoLogin, cognitoSignUp, tokenExpiry, cognitoAuthAction } from "../api/auth";
+import { IS_COGNITO as COGNITO, cognitoAccessToken, cognitoLogin, cognitoSignUp, tokenExpiry, cognitoAuthAction } from "../api/auth";
 import { finishStudySession } from "../api/sessionLifecycle";
-const COGNITO = import.meta.env.VITE_AUTH_MODE === "cognito";
 
 export default function useLearningApi(enabled: boolean) {
   const [profile, setProfile] = useState<ApiProfile | null>(null);
@@ -59,12 +58,33 @@ export default function useLearningApi(enabled: boolean) {
     profile, words, collections, history, stats, active, updatedAt, busy: busy > 0 || restoring, restoring, error, setError, updateRoom, clearSession,
     refresh: () => run(refresh),
     login: (email: string, password: string) => run(async () => {
-      if (COGNITO) { const t = await cognitoLogin(email, password); setProfile(await client.authenticateCognito(t, tokenExpiry(t))); }
-      else setProfile(await client.authenticate("login", { email, password }));
+      if (COGNITO) {
+        const t = await cognitoLogin(email, password);
+        let nextProfile = await client.authenticateCognito(t, tokenExpiry(t));
+        const pendingKey = `lingualive-pending-name:${email.trim().toLowerCase()}`;
+        const pendingName = localStorage.getItem(pendingKey)?.trim();
+        if (pendingName && nextProfile.display_name !== pendingName) {
+          try {
+            nextProfile = await client.updateProfile({
+              display_name: pendingName,
+              timezone: nextProfile.timezone,
+              learning_language: nextProfile.learning_language,
+              version: nextProfile.version,
+            });
+            localStorage.removeItem(pendingKey);
+          } catch { /* Keep provisioned profile if update fails */ }
+        }
+        setProfile(nextProfile);
+      } else {
+        setProfile(await client.authenticate("login", { email, password }));
+      }
       await refresh(); }),
     register: (display_name: string, email: string, password: string) => run(async () => {
+      if (display_name.trim() && email.trim()) {
+        localStorage.setItem(`lingualive-pending-name:${email.trim().toLowerCase()}`, display_name.trim());
+      }
       if (COGNITO) { await cognitoSignUp(email, password); return; }
-      setProfile(await client.authenticate("register", { display_name, email, password })); await refresh(); }),
+      await client.registerAccount({ display_name, email, password }); }),
     authAction: (action: string, body: unknown = {}) => run(async () => {
       const result = COGNITO
         ? await cognitoAuthAction(action, body)

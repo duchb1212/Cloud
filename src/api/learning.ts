@@ -102,6 +102,8 @@ class LearningClient {
     const data = await this.withCookieLock(() => this.request<AuthData>(action, "POST", body, undefined, true));
     this.token = data.access_token; this.expiresAt = data.expires_at_s; this.subject = data.profile.user_id; return data.profile;
   }
+  registerAccount = (body: { display_name: string; email: string; password: string }) =>
+    this.request("register", "POST", body, undefined, true);
   private renew(): Promise<ApiProfile> {
     if (this.refreshing) return this.refreshing;
     const generation = this.authGeneration;

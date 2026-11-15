@@ -1,4 +1,8 @@
 {
+  "title": "LinguaLive",
+  "icons": {
+    "icon": "/favicon.svg?v=lingualive-1"
+  },
   "description": "Stream videos with integrated OCR to enhance language learning by extracting and displaying text for improved comprehension and study.",
   "robots": {
     "index": false

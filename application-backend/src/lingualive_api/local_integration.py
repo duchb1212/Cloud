@@ -13,7 +13,7 @@ def configure_local_integration(app):
     from .app import STATE, REQUEST_ID, json_response
     state = app[STATE]
     attempts = defaultdict(deque)
-    anonymous = {"register", "login", "password/forgot", "password/reset"}
+    anonymous = {"register", "login", "signup/confirm", "signup/resend", "password/forgot", "password/reset"}
     authenticated = {"verification/request": "verification_request", "verification/confirm": "verification_confirm",
                      "password/change": "password_change", "email/request": "email_request", "email/confirm": "email_confirm",
                      "logout-all": "logout_all"}
@@ -70,7 +70,7 @@ def configure_local_integration(app):
             data = await database_call(getattr(auth, authenticated[action]), actor, body)
         refresh_token = data.pop("_refresh_token", None)
         response = json_response({"data": data, "request_id": request[REQUEST_ID]}, 201 if action == "register" else 200)
-        if refresh_token:
+        if refresh_token and action != "register":
             response.set_cookie(COOKIE, refresh_token, httponly=True, samesite="Strict", path="/local-auth", max_age=REFRESH_SECONDS)
         elif data.get("signed_out"):
             response.del_cookie(COOKIE, path="/local-auth")

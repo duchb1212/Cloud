@@ -645,7 +645,10 @@ export default function App() {
       const values = new FormData(event.currentTarget);
       setLoginStatus("loading");
       try { await api.login(email, String(values.get("password"))); }
-      catch { /* API error is rendered below the form. */ }
+      catch (reason) {
+        const code = (reason as { code?: string } | undefined)?.code;
+        if (code === "UserNotConfirmedException") setAccountView("confirm-signup");
+      }
       finally { setLoginStatus("idle"); }
       return;
     }
@@ -738,11 +741,12 @@ export default function App() {
                 {loginStatus === "loading" ? <i className="spinner" /> : loginStatus === "done" ? <i className="checkmark">✓</i> : <Icon name="chevron" size={17} />}
               </MotionButton>
             </form>
-            <p className="signup-prompt">{text.noAccount} <button onClick={() => setAccountView("signup")}>{text.signup}</button></p>
+            <p className="signup-prompt">{text.noAccount} <button type="button" onClick={() => setAccountView("signup")}>{text.signup}</button></p>
+            <p className="signup-prompt" style={{ marginTop: 8 }}>{language === "vi" ? "Đã nhận mã qua email?" : "Already have an email code?"} <button type="button" onClick={() => setAccountView("confirm-signup")}>{language === "vi" ? "Nhập mã xác nhận" : "Enter confirmation code"}</button></p>
           </div>
           <footer>© 2025 LinguaLive <span>{language === "vi" ? "Quyền riêng tư" : "Privacy"}</span><span>{language === "vi" ? "Điều khoản" : "Terms"}</span></footer>
         </section>
-        {accountView && <AccountPanels key={accountView} view={accountView} profile={profile} onSave={saveProfile} connected={REAL_API} onRegister={api.register} onAuthAction={api.authAction} onNavigate={setAccountView} onClose={() => setAccountView(null)} />}
+        {accountView && <AccountPanels key={accountView} view={accountView} profile={profile} initialEmail={email} onConfirmedEmail={(confirmed) => { setEmail(confirmed); api.setError(""); }} onSave={saveProfile} connected={REAL_API} onRegister={api.register} onAuthAction={api.authAction} onNavigate={setAccountView} onClose={() => setAccountView(null)} />}
       </main>
     );
   }

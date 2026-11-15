@@ -123,6 +123,7 @@ class LocalAuth:
             self.store.transact([self.store.put_action(item) for item in [account, row, reference]])
         except Conflict:
             raise ApiError(409, "VERSION_CONFLICT", "Email này đã được đăng ký trên máy này.") from None
+        self.send_code(account, "verify_email", email)
         # Compatibility: existing learners can study before local email confirmation.
         # Administrative authority always requires confirmation.
         return self.issue(identity)
@@ -248,8 +249,8 @@ class LocalAuth:
             raise ApiError(503, "PROVIDER_UNAVAILABLE", "Chưa tạo được thư xác nhận. Vui lòng thử lại.", retryable=True) from None
 
     def check_code(self, account, purpose, value):
-        if not isinstance(value, str) or not re.fullmatch(r"\d{8}", value):
-            raise ApiError(400, "VALIDATION_ERROR", "Mã xác nhận gồm 8 chữ số.")
+        if not isinstance(value, str) or not re.fullmatch(r"\d{6}|\d{8}", value):
+            raise ApiError(400, "VALIDATION_ERROR", "Mã xác nhận gồm 6 hoặc 8 chữ số.")
         key = self.key("CHALLENGE", account["user_id"] + ":" + purpose)
         row = self.store.get(key)
         valid = row and row["expires_at_s"] > self.clock() and row["attempts"] < 5 and row["auth_epoch"] == account.get("auth_epoch", 0)
@@ -261,6 +262,27 @@ class LocalAuth:
                 self.store.transact([self.store.put_action({**row, "attempts": row["attempts"] + 1, "revision": row["revision"] + 1}, row["revision"])])
             raise ApiError(400, "VALIDATION_ERROR", "Mã không đúng, đã hết hạn hoặc đã được sử dụng.")
         return row, self.store.delete_action(key, row["revision"])
+
+    def signup_confirm(self, body):
+        self.fields(body, ["email", "code"])
+        email = self.email(body["email"])
+        account = self.store.get(self.account_key(email))
+        if not account:
+            raise ApiError(400, "VALIDATION_ERROR", "Mã không đúng, đã hết hạn hoặc đã được sử dụng.")
+        profile = self.record(account["user_id"])
+        _, consume = self.check_code(account, "verify_email", body["code"])
+        self.store.transact([consume, self.profile_action(profile, {"email_verified": True}), self.store.check_action(account)])
+        return {"accepted": True}
+
+    def signup_resend(self, body):
+        self.fields(body, ["email"])
+        email = self.email(body["email"])
+        account = self.store.get(self.account_key(email))
+        if account:
+            profile = self.record(account["user_id"])
+            if not profile.data.get("email_verified"):
+                self.send_code(account, "verify_email", email)
+        return {"accepted": True, "delivery_mode": self.mailbox.mode}
 
     def verification_request(self, identity, body):
         self.fields(body, [])

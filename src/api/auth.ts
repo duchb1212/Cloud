@@ -1,12 +1,21 @@
 import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
 
+export const IS_COGNITO =
+  import.meta.env.VITE_AUTH_MODE === "cognito" ||
+  Boolean(import.meta.env.VITE_COGNITO_USER_POOL_ID && import.meta.env.VITE_COGNITO_CLIENT_ID);
+
 let poolInstance: CognitoUserPool | null = null;
 
 function getPool(): CognitoUserPool {
   if (!poolInstance) {
+    const userPoolId = (import.meta.env.VITE_COGNITO_USER_POOL_ID as string | undefined)?.trim();
+    const clientId = (import.meta.env.VITE_COGNITO_CLIENT_ID as string | undefined)?.trim();
+    if (!userPoolId || !clientId) {
+      throw new Error("Chưa cấu hình VITE_COGNITO_USER_POOL_ID và VITE_COGNITO_CLIENT_ID cho Cognito.");
+    }
     poolInstance = new CognitoUserPool({
-      UserPoolId: import.meta.env.VITE_COGNITO_USER_POOL_ID as string,
-      ClientId: import.meta.env.VITE_COGNITO_CLIENT_ID as string,
+      UserPoolId: userPoolId,
+      ClientId: clientId,
     });
   }
   return poolInstance;
@@ -31,7 +40,9 @@ const MESSAGES: Record<string, string> = {
 function fail(error: unknown): Error {
   const e = error as { code?: string; name?: string; message?: string } | undefined;
   const key = e?.code || e?.name || "";
-  return new Error(MESSAGES[key] || e?.message || "Không thực hiện được yêu cầu.");
+  const wrapped = new Error(MESSAGES[key] || e?.message || "Không thực hiện được yêu cầu.") as Error & { code?: string };
+  wrapped.code = key;
+  return wrapped;
 }
 
 export function cognitoSignUp(email: string, password: string) {

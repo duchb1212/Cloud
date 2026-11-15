@@ -34,7 +34,7 @@ BLOCKED là trạng thái tổng thể của audit, không thay thế trạng th
 | Realtime/Chime | Room/membership/OCR polling thật; mic/camera/chat liên thiết bị chưa triển khai | UNKNOWN | Không có Chime SDK dependency/meeting credentials implementation | Backend meeting/attendee + frontend media/data messages | NOT_IMPLEMENTED | Xác nhận scope, reuse tài nguyên sau inventory; room DB không thay media transport |
 | Recording/playback | Chỉ browser MediaRecorder/blob; history cloud playback unavailable | UNKNOWN | Chưa có start/stop recording/playback handler | Media pipeline/storage/permission/playback implementation nếu giữ scope | NOT_IMPLEMENTED | Tách khỏi ghi màn hình local; không nghiệm thu như cloud recording |
 | Domain/HTTPS | IaC dùng CloudFront HTTPS/default domain; origin ALB đang HTTP | UNKNOWN: DNS/ACM/distribution | Chưa khai custom domain/ACM/Route53 trong template | Chốt domain, origin TLS, exact origins, viewer certificate Region | UNKNOWN | Audit DNS/cert có sẵn; custom domain không bắt buộc nếu chấp nhận CloudFront domain |
-| Monitoring | Structured logs; IaC log retention14ngày; readiness luôn503 | UNKNOWN: logs/alarms/health | ALB chỉ probe `/health/live` | Readiness thật, alarms, operational thresholds | UNKNOWN | Sửa semantic health; kiểm logs/alarms hiện hữu, không coi liveness là nghiệm thu |
+| Monitoring | Structured logs; retention14ngày; có thêm monitoring IaC trong lúc audit; readiness luôn503 | UNKNOWN: logs/alarms/SNS/dashboard/health | ALB chỉ probe `/health/live`; monitoring template cần actual dimensions/email | Readiness thật, metric scoping, subscription/delivery và operational thresholds | UNKNOWN | Sửa semantic health; kiểm logs/alarms hiện hữu, không coi liveness hoặc template là nghiệm thu |
 | Backup/rollback | Có local export; IaC chưa khai PITR/versioning/Retain/restore workflow | UNKNOWN: backup thực | Chưa có cloud restore/release rollback được kiểm chứng | Retention, backup trước thay đổi, previous image/frontend artifact, restore rehearsal | NOT_IMPLEMENTED cho quy trình cloud hoàn chỉnh | Inventory backup trước khi đề xuất thêm; không reset/migrate dữ liệu |
 
 ## 3. Những việc bắt buộc trước khi public deploy
@@ -78,6 +78,10 @@ Public REST qua ALB là phương án đã có template; tài liệu DRAFT cũ đ
 CloudFront/IAM/Route53 là global; bucket và stack vẫn có Region riêng. Custom viewer certificate CloudFront dùng ACM tại us-east-1, còn ALB certificate theo Region của ALB. [AWS certificate requirements](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html). Default CloudFront domain và custom-domain deployment là hai lựa chọn phải ghi rõ, không tự mua domain hay tạo cert.
 
 ## 5. Chi phí và rủi ro chưa xác minh
+
+**Đọc bổ sung do workspace đổi trong lúc audit:** [monitoring.yaml](../infra/aws/monitoring.yaml) mới xuất hiện ngoài thao tác audit. File khai SNS topic/email subscription, 3 log metric filters, 8 alarms và dashboard; không có AWS Budget/cost cap. Chưa xác minh bất kỳ tài nguyên nào đã deploy. Custom metrics dùng namespace LinguaLive và chưa có dimension environment, cần tránh gộp nhiều environment. Cần actual ALB/target group dimensions và email subscription confirmation; p95 TargetResponseTime không phải latency OCR end-to-end. Metric filters/alarms/dashboard/SNS/Logs Insights có thể có phí, không được coi miễn phí hay là cơ chế giới hạn chi tiêu.
+
+Mô tả [OCR memory alarm](../infra/aws/monitoring.yaml#L132) ghi task2GB, nhưng [services](../infra/aws/services.yaml#L33) khai4096MiB. Cần thống nhất mô tả/threshold với task definition thực sau inventory; đây là mâu thuẫn source, không phải cấu hình live đã xác minh.
 
 Không đọc được billing/resource usage, chưa xác minh credits/free-tier/tax/giá theo Region. Không đưa số tiền chính xác và không gọi DynamoDB/Cognito/CloudFront/SSM là miễn phí cho tài khoản này.
 
