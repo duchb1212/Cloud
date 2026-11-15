@@ -146,7 +146,7 @@ Mỗi đầu việc dùng một trong các trạng thái: `todo` → `in_progres
 
 ### G2 — Nguồn video, lấy frame và nhận dạng OCR
 
-**Cập nhật local 13/11/2026:** [API nhóm backend 4](GROUP-04-APPLICATION-API.md) và [OCR nhóm backend 5](GROUP-05-OCR-PIPELINE.md) đã nối source/frame/upload/job/worker/result → FE Solo/history, có model CPU Nhật/Trung và 5 ca model thực. [Report](group04-05-results.json). Browser/manual, corpus lớn, tải dài hạn và AWS vẫn pending; không coi model smoke nhỏ là nghiệm thu mọi điều kiện OC hoặc Chime/lexicon/ASR.
+**Cập nhật local 13/11/2026:** [API nhóm backend 4](GROUP-04-APPLICATION-API.md) và [OCR nhóm backend 5](GROUP-05-OCR-PIPELINE.md) đã nối source/frame/upload/job/worker/result → FE Solo/history, có model CPU Nhật/Trung và 5 ca model thực. Report (bản nghiệm thu đã dọn). Browser/manual, corpus lớn, tải dài hạn và AWS vẫn pending; không coi model smoke nhỏ là nghiệm thu mọi điều kiện OC hoặc Chime/lexicon/ASR.
 
 **Chủ tích hợp:** Tài Đức. **OCR:** Bảo Anh. **Gateway/job và quyền:** Hoàng Bảo. Đối chiếu: hạng 5, 12, 13, 14 và một phần 8, 10.
 
@@ -208,6 +208,8 @@ Mỗi đầu việc dùng một trong các trạng thái: `todo` → `in_progres
 **Phụ thuộc:** G1 và session schema G0; ST-02 theo G2; ST-05 nhóm theo G4. Lưu từ có thể làm độc lập từ dictionary fixtures trước.
 
 ### G6 — Admin, theo dõi hệ thống và độ ổn định
+
+**Điều chỉnh phạm vi 15/11/2026:** nhóm yêu cầu không mở rộng nghiệp vụ Admin/config tiếp. Các mục Admin bên dưới được giữ làm lịch sử kế hoạch, không giao triển khai mới; code đã có không bị xóa và tài khoản không được tự nâng quyền. Kiểm tra sức khỏe, ổn định và log cho luồng học vẫn cần thiết. Không tự sửa hoặc phát hành lại contract DRAFT đã pin chỉ từ điều chỉnh này.
 
 **Chính:** Hoàng Bảo. **UI Admin:** Tài Đức. **Số đo provider:** Bảo Anh. Phần bổ sung để khớp use case Admin trang 9–10.
 
@@ -1153,7 +1155,7 @@ Mỗi buổi tích hợp ghi: base/contract version → task vừa merge → l�
 ## 19. Nguồn và giới hạn của kế hoạch
 
 - Báo cáo 2.pdf: use case/trách nhiệm/kiến trúc ở trang 9–15; bảng phân công gốc là căn cứ gắn người phụ trách.
-- Code hiện tại và các ghi chú: [đánh giá OCR](DANH-GIA-OCR.md), [giao diện/hover](NANG-CAP-HOVER-VA-HINH-ANH.md), [popup tra từ](TRA-TU-TRONG-PHIEN-AM.md), [User/Admin và giới hạn bản xem trước](GIAO-DIEN-USER-VA-ADMIN.md).
+- Code hiện tại và các ghi chú: [đánh giá OCR](DANH-GIA-OCR.md), giao diện/hover (bản nghiệm thu đã dọn), [popup tra từ](TRA-TU-TRONG-PHIEN-AM.md), [User/Admin và giới hạn bản xem trước](GIAO-DIEN-USER-VA-ADMIN.md).
 - Tài liệu AWS chính thức đã đối chiếu cho những điểm có thể làm ba phần không tương thích: [WS binary payload](https://docs.aws.amazon.com/apigateway/latest/developerguide/websocket-api-develop-binary-media-types.html), [WS quotas](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html), [WS authorizers](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-websocket-api-lambda-auth.html), [Chime meetings/data messages](https://docs.aws.amazon.com/chime-sdk/latest/dg/meetings-sdk.html), [capture](https://docs.aws.amazon.com/chime-sdk/latest/dg/capture-pipe-config.html), [concatenation](https://docs.aws.amazon.com/chime-sdk/latest/dg/create-concat-pipe.html).
 
 Không có API v1, contract files, cloud resource hoặc worker mới nào được triển khai chỉ vì tài liệu này mô tả chúng. Đây là kế hoạch và bộ đề xuất để chốt; việc triển khai tiếp cần theo task/owner/phạm vi đã xác nhận.

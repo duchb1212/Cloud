@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+lexicon_root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+lexicon_python="${LINGUALIVE_PYTHON:-$lexicon_root/application-backend/.venv/bin/python}"
+if [ ! -x "$lexicon_python" ]; then
+  echo "Backend Python is missing; prepare application-backend/.venv first." >&2
+  exit 1
+fi
+if [ "$#" -eq 0 ]; then
+  "$lexicon_python" -m pip install --only-binary=:all: -r "$lexicon_root/application-backend/requirements-lexicon.lock"
+  exec "$lexicon_python" -B "$lexicon_root/tools/integration/prepare_lexicon.py" --download
+fi
+# --offline never installs packages or accesses the network. Other arguments
+# allow explicit --refresh or import of manually downloaded source archives.
+exec "$lexicon_python" -B "$lexicon_root/tools/integration/prepare_lexicon.py" "$@"

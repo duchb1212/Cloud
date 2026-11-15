@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+popup_root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+popup_python="${LINGUALIVE_PYTHON:-$popup_root/application-backend/.venv/bin/python}"
+if [ ! -x "$popup_python" ]; then
+  echo "Backend Python is missing; prepare application-backend/.venv first." >&2
+  exit 1
+fi
+if [ "$#" -eq 0 ]; then
+  exec "$popup_python" -B "$popup_root/tools/integration/prepare_popup_examples.py" --download
+fi
+exec "$popup_python" -B "$popup_root/tools/integration/prepare_popup_examples.py" "$@"

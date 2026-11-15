@@ -52,7 +52,7 @@ def _are_lines_adjacent(line1: Paragraph, line2: Paragraph) -> bool:
         # For horizontal text (read T->B), lines should have significant x-overlap
         # and be close on the y-axis.
         x_overlap = max(0, min(b1.center_x + b1.width / 2, b2.center_x + b2.width / 2) - max(b1.center_x - b1.width / 2,
-                                                                                             b2.center_y - b2.height / 2))
+                                                                                             b2.center_x - b2.width / 2))
         has_enough_overlap = x_overlap > (min(b1.width, b2.width) * 0.5)
 
         # Check vertical distance. Allow up to 1.9x the height for line spacing.

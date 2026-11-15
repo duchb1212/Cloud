@@ -29,3 +29,5 @@ logs/
 aws.env
 .lingualive-origin-secret
 *.secret
+__pycache__/
+*.py[cod]

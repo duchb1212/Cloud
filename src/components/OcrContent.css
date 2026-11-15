@@ -1,6 +1,18 @@
 .live-ocr-overlay { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
 .live-ocr-box { position: absolute; border: 1px solid #ffcc96; border-radius: 3px; box-shadow: 0 0 0 1px #10272c66; }
-.live-ocr-box > span { position: absolute; left: 0; bottom: 100%; max-width: min(380px,60vw); padding: 3px 6px; background: #10272ce6; color: #fff5e5; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 3px; }
+.live-ocr-box > span { position: absolute; left: 0; bottom: 100%; max-width: min(380px,60vw); padding: 3px 6px; background: #10272ce6; color: #fff5e5; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 3px; pointer-events: auto; }
+.live-ocr-box > span .transcript-token { background: transparent; border: 0; color: inherit; font: inherit; padding: 0 1px; cursor: help; }
+.live-ocr-box > span .transcript-token:hover, .live-ocr-box > span .transcript-token.is-active { color: #ffcc96; text-decoration: underline; }
+.live-ocr-transcript { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.live-ocr-transcript > .app-muted { padding: 0 20px 8px; margin: 0; flex: 0 0 auto; }
+.live-ocr-transcript .transcript-list { flex: 1; min-height: 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
 .live-ocr-transcript h3 { overflow-wrap: anywhere; line-height: 1.8; }
 .live-ocr-transcript .app-muted { font-size: 12px; line-height: 1.8; }
 .live-ocr-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.transcript-panel { overflow: hidden; }
+.transcript-panel .transcript-list { flex: 1; min-height: 0; max-height: clamp(200px, 38vh, 320px); overflow-y: auto; overscroll-behavior: contain; }
+.vocab-section .word-list { max-height: 165px; overflow-y: auto; overscroll-behavior: contain; }
+@media (min-width: 821px) {
+  .learning-grid > .side-panel { height: 0; min-height: 100%; }
+  .transcript-panel .transcript-list { max-height: none; }
+}

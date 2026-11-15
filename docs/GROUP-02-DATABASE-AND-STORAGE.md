@@ -1,6 +1,6 @@
 # Nhóm 2 — Database và kho lưu trữ local
 
-**Sau nhóm 2, ngày 13/11/2026:** đã nối FE local cho profile/vocabulary/review/Solo/history bằng API và xác thực local thật. [Hướng dẫn thao tác và kiểm thử hiện tại](FE-DB-INTEGRATION-TESTS.md). Các số 79 tests và scope bên dưới là mốc bàn giao nhóm 2; chưa bao gồm lượt tích hợp mới. Không nâng trạng thái Cognito/OCR/AWS từ kết quả local.
+**Sau nhóm 2, ngày 13/11/2026:** đã nối FE local cho profile/vocabulary/review/Solo/history bằng API và xác thực local thật. [Local setup](LOCAL-SETUP.md). Các số 79 tests và scope bên dưới là mốc bàn giao nhóm 2; chưa bao gồm lượt tích hợp mới. Không nâng trạng thái Cognito/OCR/AWS từ kết quả local.
 
 **13/11/2026 — triển khai persistence local, chưa nghiệm thu AWS hoặc API nghiệp vụ.** Tiếp nối [nhóm 1](GROUP-01-BACKEND-FOUNDATION.md), giữ FE và contract `0.1.0-draft.1`. Không chuyển sang Supabase/PostgreSQL/Jitsi. Dùng **DynamoDB Local 3.3.2 + kho file local** để giữ hướng DynamoDB/S3 khi triển khai AWS sau này. Nguyễn Tài Đức vẫn là owner duy nhất.
 
@@ -31,13 +31,6 @@ Database và API đã được chạy trong lượt làm nhóm 2. Không start t
 PERSISTENCE_ENABLED=1 ./scripts/dev-api
 ```
 
-```bash
-# Terminal C — test thật trên bảng test mới và kho file tạm
-./scripts/test-api
-curl -i http://127.0.0.1:8081/health/ready
-```
-
-`test-api` hiện gồm cả nhóm 1 và nhóm 2, vì vậy cần DynamoDB Local đang chạy. Thiếu DB là test fail rõ ràng, không tự skip hoặc dùng in-memory mock. Test tự tạo/xóa bảng `lingualive-test-*`; không seed fixture vào bảng ứng dụng. Các identity/DTO/image/video bytes synthetic chỉ dùng để kiểm persistence, không phải OCR/model/Cognito/recording thật.
 
 Foundation mode vẫn chạy độc lập với `PERSISTENCE_ENABLED=0` (mặc định). `./scripts/dev-api --check` không mở kết nối DB; khi bật persistence, config endpoint phải hợp lệ trước startup.
 
@@ -123,10 +116,3 @@ Export tạo file mới mode 0600, không overwrite. Dừng/quiesce writes để
 
 AWS sau này cần client adapter có IAM role/region, table/index/TTL deployment, S3 object adapter và kiểm quyền/URL thực. Local adapter hiện **chặn cloud URL có chủ đích**; không chỉ thay env để vô tình gọi AWS. Repository/model/public contract có thể tái sử dụng. Cần test IAM, GSI lag/throttling/transaction conflicts, lifecycle, backup/restore và hạ tầng thực trên AWS; local pass không thay các phép kiểm đó.
 
-## 8. Kiểm chứng và bàn giao
-
-[group02-results.json](group02-results.json) ghi commands/exit, versions/dependencies, số test, actual process-restart durability, HTTP smoke, export checksum và scope audit. Các test local dùng fixture synthetic để kiểm lưu trữ, không là kết quả từ điển/OCR/video thật. Bảng ứng dụng không được seed các fixture đó.
-
-Nhóm 2 hoàn thành ở mức **local persistence**. Chưa có API nghiệp vụ/FE integration, Cognito, OCR worker, meeting/media/recording hay AWS được nghiệm thu. Bước tiếp theo là nhóm 3 xác thực và phân quyền, rồi nhóm API nghiệp vụ/OCR theo kế hoạch.
-
-Nguồn: [DynamoDB Local setup](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.DownloadingAndRunning.html), [local/cloud differences và disableTelemetry](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.UsageNotes.html), [Boto3 1.44.1](https://pypi.org/project/boto3/1.44.1/).

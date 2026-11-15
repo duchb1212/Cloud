@@ -38,7 +38,7 @@ class RoomService:
         host = member.data["room_role"] == "host" and member.data["user_id"] == room.data["host_user_id"]
         active = room.data["status"] == "open" and member.data["left_at"] is None
         return {**member.data, "left_at": member.data["left_at"] or room.data["closed_at"], "capabilities": {"can_share_source": active and host, "can_send_ocr": active and host and self.media.enabled,
-                                               "can_close_room": active and host, "can_record": False}}
+                                               "can_close_room": active and host, "can_record": active}}
 
     def handle(self, operation, actor, body, params, query, headers, path, method):
         if operation == "createRoom":
@@ -75,6 +75,10 @@ class RoomService:
         try:
             if operation == "createRoom":
                 return self.create(actor, body, reservation)
+            if operation == "closeRoom" and room.data["host_user_id"] != actor.user_id:
+                raise ApiError(403, "FORBIDDEN", "Chỉ chủ phòng được đóng phòng.")
+            if operation == "leaveRoom" and room.data["host_user_id"] == actor.user_id:
+                raise ApiError(409, "VERSION_CONFLICT", "Chủ phòng cần đóng phòng trước khi rời.")
             if room.data["status"] != "open":
                 if operation == "closeRoom":
                     self.media.finish(reservation, "room", room.identifier, 200, [])

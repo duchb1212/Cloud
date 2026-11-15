@@ -1,46 +1,24 @@
 """Opt-in loopback auth overlay. Original public contract bundle stays pinned."""
-import asyncio
-from contextlib import suppress
 from collections import defaultdict, deque
 from time import monotonic
 
 from .contracts import strict_json
 from .errors import ApiError
-from .learning import LearningService, OPERATIONS
-from .local_admin import LocalAdmin
 from .local_auth import COOKIE, REFRESH_SECONDS, LocalAuth
-from .persistence.errors import Conflict, Forbidden, InvalidRecord, NotFound, StorageUnavailable
-from .media import MediaService, OPERATIONS as MEDIA_OPERATIONS
-from .rooms import RoomService, OPERATIONS as ROOM_OPERATIONS
-from .collections import CollectionService, OPERATIONS as COLLECTION_OPERATIONS
 from .cognito import CognitoVerifier, CombinedAuthenticator, ProfileProvisioner
-
-
-async def database_call(function, *args):
-    try:
-        return await asyncio.to_thread(function, *args)
-    except Conflict:
-        raise ApiError(409, "VERSION_CONFLICT", "Dữ liệu đã thay đổi. Hãy tải lại rồi thử lại.") from None
-    except Forbidden:
-        raise ApiError(403, "FORBIDDEN", "Bạn không có quyền truy cập dữ liệu này.") from None
-    except NotFound:
-        raise ApiError(404, "RESOURCE_NOT_FOUND", "Không tìm thấy dữ liệu.") from None
-    except InvalidRecord:
-        raise ApiError(400, "VALIDATION_ERROR", "Dữ liệu không hợp lệ.") from None
-    except StorageUnavailable:
-        raise ApiError(503, "PROVIDER_UNAVAILABLE", "Chưa kết nối được dịch vụ dữ liệu.", retryable=True) from None
+from .execution import database_call
 
 
 def configure_local_integration(app):
-    from .app import STATE, IDENTITY, REQUEST_ID, Result, json_response
+    from .app import STATE, REQUEST_ID, json_response
     state = app[STATE]
     attempts = defaultdict(deque)
     anonymous = {"register", "login", "password/forgot", "password/reset"}
     authenticated = {"verification/request": "verification_request", "verification/confirm": "verification_confirm",
                      "password/change": "password_change", "email/request": "email_request", "email/confirm": "email_confirm",
                      "logout-all": "logout_all"}
-    routes = [(name, "POST") for name in anonymous | authenticated.keys() | {"refresh", "logout", "admin/status"}]
-    routes += [("session", "GET"), ("admin/users", "GET"), ("admin/audit", "GET")]
+    routes = [(name, "POST") for name in anonymous | authenticated.keys() | {"refresh", "logout"}]
+    routes += [("session", "GET")]
 
     async def auth_route(request):
         if request.headers.getall("X-Local-Client", []) != ["browser"]:
@@ -89,14 +67,7 @@ def configure_local_integration(app):
             if len(values) != 1 or not values[0].startswith("Bearer "):
                 raise ApiError(401, "AUTH_REQUIRED", "Vui lòng đăng nhập.")
             actor = await auth.verify_access_token(values[0][7:])
-            if action in authenticated:
-                data = await database_call(getattr(auth, authenticated[action]), actor, body)
-            elif action == "admin/users":
-                data = await database_call(state["local_admin"].users, actor, dict(request.query))
-            elif action == "admin/status":
-                data = await database_call(state["local_admin"].set_status, actor, body, request[REQUEST_ID])
-            else:
-                data = await database_call(state["local_admin"].audit, actor, dict(request.query))
+            data = await database_call(getattr(auth, authenticated[action]), actor, body)
         refresh_token = data.pop("_refresh_token", None)
         response = json_response({"data": data, "request_id": request[REQUEST_ID]}, 201 if action == "register" else 200)
         if refresh_token:
@@ -107,26 +78,6 @@ def configure_local_integration(app):
 
     for action, method in routes:
         app.router.add_route(method, "/local-auth/{action:" + action + "}", auth_route)
-
-    async def business(request, body):
-        operation = request.match_info.route.name
-        data, status = await database_call(state["learning"].handle, operation, request[IDENTITY], body,
-                                           dict(request.match_info), dict(request.query), request.headers,
-                                           request.path, request.method)
-        return Result(data, status)
-
-    state["handlers"].update({name: business for name in OPERATIONS})
-
-    async def extended_business(request, body):
-        operation = request.match_info.route.name
-        service = "media" if operation in MEDIA_OPERATIONS else "rooms" if operation in ROOM_OPERATIONS else "collections"
-        args = [operation, request[IDENTITY], body, dict(request.match_info), dict(request.query), request.headers, request.path, request.method]
-        if service == "media":
-            args.append(request.headers.get("Origin") or str(request.url.origin()))
-        data, status = await database_call(state[service].handle, *args)
-        return Result(data, status)
-
-    state["handlers"].update({name: extended_business for name in (*MEDIA_OPERATIONS, *ROOM_OPERATIONS, *COLLECTION_OPERATIONS)})
 
     async def upload_frame(request):
         if set(request.query):
@@ -147,38 +98,12 @@ def configure_local_integration(app):
     app.router.add_put("/local-uploads/{upload_id:[0-9a-fA-F-]{36}}", upload_frame)
 
     async def integration_context(application):
-        #state["authenticator"] = LocalAuth(state["persistence"])
-        #new
         local = LocalAuth(state["persistence"])
         cognito_cfg = state["settings"].cognito
         state["authenticator"] = (
             CombinedAuthenticator(local, CognitoVerifier(*cognito_cfg),
-                          ProfileProvisioner(state["persistence"])) if cognito_cfg else local)
-        #
-        state["local_admin"] = LocalAdmin(state["authenticator"])
-        state["learning"] = LearningService(state["persistence"])
-        settings = state["settings"]
-        state["learning"].ocr_enabled = settings.ocr_enabled
-        languages = ("ja", "zh") if settings.ocr_chinese_service_url else ("ja",)
-        state["learning"].ocr_languages = languages
-        state["media"] = MediaService(state["persistence"], state["learning"], enabled=settings.ocr_enabled, languages=languages)
-        state["rooms"] = RoomService(state["persistence"], state["learning"], state["media"])
-        state["collections"] = CollectionService(state["persistence"], state["learning"], state["media"])
+                                  ProfileProvisioner(state["persistence"])) if cognito_cfg else local)
         yield
 
     app.cleanup_ctx.append(integration_context)
 
-    if state["settings"].ocr_enabled:
-        async def worker_context(application):
-            from .ocr_worker import RoutedOcrProvider, OcrWorker
-            async with RoutedOcrProvider(state["settings"].ocr_service_url, state["settings"].ocr_chinese_service_url, allow_test_provider=state["settings"].environment == "test") as provider:
-                state["ocr_worker"] = OcrWorker(state["media"], provider)
-                worker = asyncio.create_task(state["ocr_worker"].run(), name="local-durable-ocr-worker")
-                state["ocr_task"] = worker
-                try:
-                    yield
-                finally:
-                    worker.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await worker
-        app.cleanup_ctx.append(worker_context)

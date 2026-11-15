@@ -1,0 +1,4 @@
+# Optional offline Japanese tokenizer; dictionary meanings come from JMdict.
+# 0.6.x and this dictionary use the same binary format. Do not upgrade only one.
+SudachiPy==0.6.10
+SudachiDict-core==20250129

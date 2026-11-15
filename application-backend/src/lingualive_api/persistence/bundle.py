@@ -12,13 +12,11 @@ from .repository import Repository
 
 
 def cursor_secret(directory):
-    #new
     shared = os.environ.get("CURSOR_SECRET")
     if shared:
         if len(shared) < 32:
             raise IntegrityFailure("CURSOR_SECRET is too short")
         return hashlib.sha256(shared.encode()).digest()
-    #
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     target = directory / "cursor.key"
@@ -43,35 +41,40 @@ def cursor_secret(directory):
     finally:
         if temporary and temporary.exists():
             temporary.unlink()
-#new
+
+
 def make_store(settings):
     if getattr(settings, "mode", "local") == "cloud":
         from .dynamo_aws import AwsDynamoStore
         return AwsDynamoStore(settings)
     return DynamoStore(settings)
 
+
 class PersistenceBundle:
-    def __init__(self, settings, contracts):
-        #self.store = DynamoStore(settings) old 
-        self.store = make_store(settings)
+    def __init__(self, settings, contracts, *, store=None, objects=None, cursor_key=None):
+        # Local remains the default; other adapters must be selected explicitly.
+        # No connection failure ever changes the configured storage provider.
+        self.settings = settings
         self.data_dir = settings.data_dir
+        self.store = store if store is not None else make_store(settings)
         try:
-            #self.objects = LocalObjectStore(settings.data_dir / "objects")
-            #new
-            if getattr(settings, "mode", "local") == "cloud":
+            if objects is not None:
+                self.objects = objects
+            elif getattr(settings, "mode", "local") == "cloud":
                 from .s3 import S3ObjectStore
                 self.objects = S3ObjectStore(settings.bucket, settings.region)
             else:
                 self.objects = LocalObjectStore(settings.data_dir / "objects")
-            self.cursors = CursorCodec(cursor_secret(settings.data_dir))
+            self.cursors = CursorCodec(cursor_key if cursor_key is not None else cursor_secret(settings.data_dir))
             self.repository = Repository(self.store, contracts, self.cursors)
             self.idempotency = IdempotencyStore(self.store)
         except Exception:
             self.store.close()
             raise
 
-    #new
     def _objects_ready(self):
+        if hasattr(self.objects, "health"):
+            return self.objects.health()
         root = getattr(self.objects, "root", None)
         if root is not None:
             return root.is_dir()
@@ -82,7 +85,6 @@ class PersistenceBundle:
             return False
 
     def health(self):
-        #return {"database": "ready" if self.store.health() else "unavailable", "object_storage": "ready" if self.objects.root.is_dir() else "unavailable"}
         return {"database": "ready" if self.store.health() else "unavailable",
                 "object_storage": "ready" if self._objects_ready() else "unavailable"}
 

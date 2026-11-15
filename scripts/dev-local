@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+dev_local_root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+if command -v node >/dev/null 2>&1; then
+  exec node "$dev_local_root/tools/local-dev/manage.mjs" "$@"
+fi
+for dev_local_node in /opt/homebrew/bin/node /usr/local/bin/node; do
+  if [ -x "$dev_local_node" ]; then
+    exec "$dev_local_node" "$dev_local_root/tools/local-dev/manage.mjs" "$@"
+  fi
+done
+echo 'Node.js is missing from PATH. Use the existing Node 22 installation.' >&2
+exit 2

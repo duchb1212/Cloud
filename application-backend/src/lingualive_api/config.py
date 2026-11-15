@@ -85,8 +85,8 @@ class Settings:
         if local_auth == "1" and enabled != "1":
             raise ConfigurationError("Local authentication requires persistence")
         ocr_enabled = values.get("OCR_ENABLED", "0")
-        if ocr_enabled not in {"0", "1"} or (ocr_enabled == "1" and local_auth != "1"):
-            raise ConfigurationError("OCR_ENABLED must be 0/1 and requires local integration")
+        if ocr_enabled not in {"0", "1"} or (ocr_enabled == "1" and enabled != "1"):
+            raise ConfigurationError("OCR_ENABLED must be 0/1 and requires persistence")
         def provider_url(name, default):
             value = values.get(name, default)
             if not value:

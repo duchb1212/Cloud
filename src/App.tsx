@@ -1,7 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import TranscriptVocabulary from "./components/TranscriptVocabulary";
-import AdminWorkspace from "./admin/AdminWorkspace";
-import LocalAdminWorkspace from "./admin/LocalAdminWorkspace";
 import AppDialog from "./components/AppDialog";
 import AccountPanels, { type AccountView, type UserProfile } from "./components/AccountPanels";
 import ReviewCards from "./components/ReviewCards";
@@ -9,8 +7,10 @@ import SavedVocabulary from "./components/SavedVocabulary";
 import useRoomMedia from "./hooks/useRoomMedia";
 import useLearningApi from "./hooks/useLearningApi";
 import useOcrCapture from "./hooks/useOcrCapture";
+import useRoomSync from "./hooks/useRoomSync";
 import { OcrOverlay, OcrTranscript, OcrHistory } from "./components/OcrContent";
-import { REAL_API } from "./api/learning";
+import { REAL_API, learningClient, type RoomSnapshot } from "./api/learning";
+import RoomManagement from "./components/RoomManagement";
 import "./userFeatures.css";
 
 type IconName =
@@ -272,11 +272,11 @@ const detectedWords = [
   { word: "営業中", reading: "えいぎょうちゅう", meaning: "đang mở cửa", color: "green" },
 ];
 
-function pronounce(word: string, rate = 0.85) {
+function pronounce(word: string, rate = 0.85, language = "ja") {
   if (!("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
   const speech = new SpeechSynthesisUtterance(word);
-  speech.lang = "ja-JP";
+  speech.lang = language === "zh" ? "zh-CN" : "ja-JP";
   speech.rate = rate;
   window.speechSynthesis.speak(speech);
 }
@@ -288,7 +288,7 @@ const previousSessions = [
 ];
 
 type Language = "vi" | "en";
-type HistoryRow = { date: string; title: string; language: string; duration: string; words: number | string; session_id?: string; ended_at?: string | null };
+type HistoryRow = { date: string; title: string; language: string; duration: string; words: number | string; mode?: string; session_id?: string; ended_at?: string | null };
 
 const copy = {
   vi: {
@@ -371,17 +371,26 @@ export default function App() {
   const api = useLearningApi(REAL_API);
   const [previewAuthenticated, setAuthenticated] = useState(() => !REAL_API && localStorage.getItem("lingualive-auth") === "true");
   const authenticated = REAL_API ? !!api.profile : previewAuthenticated;
-  const [role, setRole] = useState<"user" | "admin">(() => !REAL_API && import.meta.env.DEV && sessionStorage.getItem("lingualive-preview-role") === "admin" ? "admin" : "user");
   const [previewProfile, setProfile] = useState<UserProfile>(() => {
     const fallback = { name: "Mai Anh", email: "mai.anh@example.com", timezone: "Asia/Ho_Chi_Minh", learningLanguage: "ja" };
     try { const saved = JSON.parse(localStorage.getItem("lingualive-demo-profile") || "null"); return saved && typeof saved.name === "string" && typeof saved.email === "string" ? { ...fallback, ...saved } : fallback; } catch { return fallback; }
   });
   const profile: UserProfile = REAL_API ? { name: api.profile?.display_name || "Người học", email: api.profile?.email || "", timezone: api.profile?.timezone || "Asia/Ho_Chi_Minh", learningLanguage: api.profile?.learning_language || "ja" } : previewProfile;
   const [accountView, setAccountView] = useState<AccountView | null>(null);
-  const [showAdmin, setShowAdmin] = useState(false);
   const [roomRole, setRoomRole] = useState<"host" | "member">("host");
   const [roomTool, setRoomTool] = useState<"source" | "participants" | null>(null);
-  const [review, setReview] = useState<"ja" | "fr" | "en" | null>(null);
+  const [review, setReview] = useState<"ja" | "zh" | "fr" | "en" | null>(null);
+  const [reviewIds, setReviewIds] = useState<string[] | null>(null);
+  const [managedRoom, setManagedRoom] = useState<RoomSnapshot | null>(null);
+  const [roomManagementOpen, setRoomManagementOpen] = useState(false);
+  const [roomPending, setRoomPending] = useState(false);
+  const [roomRecording, setRoomRecording] = useState(false);
+  const [roomRecordedUrl, setRoomRecordedUrl] = useState<string | null>(null);
+  const [roomRecordNotice, setRoomRecordNotice] = useState("");
+  const roomRecorderRef = useRef<MediaRecorder | null>(null);
+  const roomRecordStreamRef = useRef<MediaStream | null>(null);
+  const [groupLanguage, setGroupLanguage] = useState("ja");
+  const [sharedVocabularyEnabled, setSharedVocabularyEnabled] = useState(true);
   const [historyDetail, setHistoryDetail] = useState<HistoryRow | null>(null);
   const [chatDraft, setChatDraft] = useState("");
   const [localMessages, setLocalMessages] = useState<{ id: string; text: string; time: string }[]>([]);
@@ -401,8 +410,18 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [panel, setPanel] = useState<"transcript" | "chat">("transcript");
   const [previewSavedWords, setSavedWords] = useState(words);
-  const savedWords = REAL_API ? api.words.map(item => ({ word: item.lemma, reading: item.reading?.kana || item.reading?.pinyin || item.reading?.romaji || "", meaning: item.meanings.map(value => value.text).join("; "), color: "coral" })) : previewSavedWords;
-  const sessionHistory: HistoryRow[] = REAL_API ? api.history.map(item => ({ session_id: item.session_id, ended_at: item.ended_at, date: new Date(item.started_at).toLocaleString(language === "vi" ? "vi-VN" : "en-US"), title: item.title, language: item.language === "ja" ? "Tiếng Nhật" : "Tiếng Trung", duration: item.duration_ms === null ? "Đang học" : `${Math.round(item.duration_ms / 1000)} giây`, words: item.saved_words_count ?? "—" })) : previousSessions;
+  const savedWords: { id?: string; language?: string; word: string; reading: string; meaning: string; color: string }[] = REAL_API ? api.words.map(item => ({ id: item.word_id, language: item.language, word: item.lemma, reading: item.reading?.kana || item.reading?.pinyin || item.reading?.romaji || "", meaning: item.meanings.map(value => value.text).join("; "), color: "coral" })) : previewSavedWords;
+  const openReview = (value: "ja" | "zh" | "fr" | "en", ids: string[] | null = null) => { setReviewIds(ids); setReview(value); };
+  const realReviewWords = api.words.filter(item => reviewIds ? reviewIds.includes(item.word_id) : item.language === review).map(item => ({ id: item.word_id, language: item.language, word: item.lemma, reading: item.reading?.kana || item.reading?.pinyin || item.reading?.romaji || "", meaning: item.meanings.map(value => value.text).join("; ") }));
+  const libraryDecks = REAL_API ? [
+    ...(["ja", "zh"] as const).map((code, index) => { const items = api.words.filter(word => word.language === code); return { id: code, title: code === "ja" ? "Tiếng Nhật" : "Tiếng Trung", count: items.length, level: "CÁ NHÂN", tone: index ? "violet" : "green", language: code, ids: items.map(item => item.word_id), progress: items.length ? Math.round(100 * items.filter(item => item.review_state === "known").length / items.length) : 0 }; }),
+    ...api.collections.map((collection, index) => { const items = api.words.filter(word => word.collection_id === collection.collection_id); return { id: collection.collection_id, title: collection.title, count: items.length, level: collection.language === "ja" ? "NHẬT" : "TRUNG", tone: index % 2 ? "green" : "coral", language: collection.language === "zh" ? "zh" as const : "ja" as const, ids: items.map(item => item.word_id), progress: items.length ? Math.round(100 * items.filter(item => item.review_state === "known").length / items.length) : 0 }; }),
+  ] : [
+    { id: "ja", title: "Tiếng Nhật giao tiếp", count: 48, level: "N4", tone: "green", language: "ja" as const, ids: [] as string[], progress: 73 },
+    { id: "fr", title: "Tiếng Pháp du lịch", count: 31, level: "A2", tone: "coral", language: "fr" as const, ids: [] as string[], progress: 56 },
+    { id: "en", title: "Tiếng Anh hằng ngày", count: 45, level: "B1", tone: "violet", language: "en" as const, ids: [] as string[], progress: 70 },
+  ];
+  const sessionHistory: HistoryRow[] = REAL_API ? api.history.map(item => ({ session_id: item.session_id, mode: item.mode, ended_at: item.ended_at, date: new Date(item.started_at).toLocaleString(language === "vi" ? "vi-VN" : "en-US"), title: item.title, language: item.language === "ja" ? "Tiếng Nhật" : "Tiếng Trung", duration: item.duration_ms === null ? "Đang học" : `${Math.round(item.duration_ms / 1000)} giây`, words: item.saved_words_count ?? "—" })) : previousSessions;
   const [selectedWord, setSelectedWord] = useState<string | null>(null);
   const [cameraOn, setCameraOn] = useState(true);
   const [micOn, setMicOn] = useState(true);
@@ -411,9 +430,23 @@ export default function App() {
   const [email, setEmail] = useState("");
   const [loginStatus, setLoginStatus] = useState<"idle" | "loading" | "done">("idle");
   const [tipIndex, setTipIndex] = useState(0);
-  const media = useRoomMedia(authenticated && role === "user" && screen === "room");
-  const ocr = useOcrCapture({ enabled: REAL_API && authenticated && screen === "room", session: api.active, source: media.source, sourceToken: media.sourceToken, videoRef: media.videoRef, onAuthError: () => { void api.refresh().catch(() => undefined); } });
-  const roomCode = roomRole === "member" && joinCode.trim() ? joinCode.trim() : "LINGO-3821";
+  const realGroup = REAL_API && roomMode === "group" && managedRoom !== null;
+  const applyRoomSnapshot = useCallback((snapshot: RoomSnapshot) => {
+    setManagedRoom(previous => {
+      if (!previous || previous.room.room_id !== snapshot.room.room_id) return previous;
+      if (previous.room.version > snapshot.room.version || previous.session.version > snapshot.session.version || previous.session.latest_seq > snapshot.session.latest_seq) return previous;
+      return snapshot;
+    });
+    api.updateRoom(snapshot);
+  }, [api.updateRoom]);
+  const roomSync = useRoomSync({ enabled: realGroup && authenticated && screen === "room", value: managedRoom, onSnapshot: applyRoomSnapshot });
+  const canShareSource = !realGroup || (managedRoom.room.status === "open" && managedRoom.membership.left_at === null && managedRoom.membership.capabilities.can_share_source);
+  const canSendOcr = !realGroup || (managedRoom.room.status === "open" && managedRoom.membership.left_at === null && managedRoom.membership.capabilities.can_send_ocr);
+  const media = useRoomMedia(authenticated && screen === "room");
+  const ocr = useOcrCapture({ enabled: REAL_API && authenticated && screen === "room" && canSendOcr && api.active?.status === "active", session: api.active, source: media.source, sourceToken: media.sourceToken, videoRef: media.videoRef, onAuthError: () => { void api.refresh().catch(() => undefined); } });
+  const groupSourceId = realGroup && managedRoom ? (roomRole === "host" && media.source ? ocr.sourceId : managedRoom.session.current_source_id) : null;
+  const roomResults = realGroup ? [...new Map([...roomSync.results, ...ocr.results].filter(result => result.session_id === managedRoom.session.session_id && result.source_id === groupSourceId).map(result => [result.result_id, result])).values()].sort((a, b) => a.seq - b.seq).slice(-60) : ocr.results;
+  const roomCode = REAL_API && managedRoom ? managedRoom.room.code : roomRole === "member" && joinCode.trim() ? joinCode.trim() : "LINGO-3821";
   const text = copy[language];
   const saveProfile = async (next: UserProfile) => {
     if (REAL_API && api.profile) { await api.updateProfile({ display_name: next.name, timezone: next.timezone, learning_language: next.learningLanguage, expected_version: api.profile.version }); return; }
@@ -425,12 +458,68 @@ export default function App() {
     setSavedWords(current => current.some(item => item.word === word.word) ? current : [...current, word]);
   };
   const removeWord = (word: string) => { if (REAL_API) uiAction(api.deleteWord(word)); else setSavedWords(current => current.filter(item => item.word !== word)); };
-  const inspectedWord = [...detectedWords, ...savedWords].find(item => item.word === selectedWord);
+  const inspectedWord = REAL_API ? savedWords.find(item => (item.id || item.word) === selectedWord) || (!media.source ? detectedWords.find(item => item.word === selectedWord) : undefined) : [...detectedWords, ...savedWords].find(item => item.word === selectedWord);
+
+  useEffect(() => {
+    if (!realGroup || screen !== "room" || !managedRoom) return;
+    if (roomSync.accessLost || managedRoom.room.status === "closed" || managedRoom.membership.left_at !== null) {
+      if (roomRecorderRef.current?.state === "recording") roomRecorderRef.current.stop();
+      roomRecordStreamRef.current?.getTracks().forEach(track => track.stop()); setRoomRecording(false);
+    }
+    if (roomSync.accessLost) {
+      ocr.stop(); media.stop(); api.clearSession(managedRoom.session.session_id);
+      api.setError("Bạn không còn quyền tham gia phòng này. Hãy nhập mã để tham gia lại nếu phòng còn mở.");
+      setManagedRoom(null); setRoomManagementOpen(false); setRoomTool(null); setScreen("lobby");
+    } else if (managedRoom.room.status === "closed" || managedRoom.membership.left_at !== null) {
+      ocr.stop(); media.stop();
+    }
+  }, [realGroup, screen, roomSync.accessLost, managedRoom?.room.status, managedRoom?.membership.left_at, managedRoom?.session.session_id]);
+
+  const toggleRoomRecording = async () => {
+    if (roomRecording) {
+      roomRecorderRef.current?.stop();
+      roomRecordStreamRef.current?.getTracks().forEach(track => track.stop());
+      setRoomRecording(false);
+      return;
+    }
+    setCopyError(""); setRoomRecordNotice("");
+    try {
+      if (!navigator.mediaDevices?.getDisplayMedia || typeof MediaRecorder === "undefined") {
+        throw new Error("Trình duyệt hiện tại chưa hỗ trợ ghi hình màn hình (MediaRecorder).");
+      }
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      roomRecordStreamRef.current = stream;
+      const chunks: BlobPart[] = [];
+      const recorder = new MediaRecorder(stream);
+      roomRecorderRef.current = recorder;
+      recorder.ondataavailable = event => { if (event.data.size > 0) chunks.push(event.data); };
+      recorder.onstop = () => {
+        stream.getTracks().forEach(track => track.stop());
+        setRoomRecording(false);
+        if (chunks.length) {
+          const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+          setRoomRecordedUrl(previous => {
+            if (previous) URL.revokeObjectURL(previous);
+            return URL.createObjectURL(blob);
+          });
+          setRoomRecordNotice("Đã hoàn tất ghi hình buổi học. Bạn có thể bấm Tải bản ghi (.webm) để lưu về máy.");
+        }
+      };
+      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        if (recorder.state !== "inactive") recorder.stop();
+      }, { once: true });
+      recorder.start(1000);
+      setRoomRecording(true);
+      setRoomRecordNotice("Đang ghi hình màn hình buổi học…");
+    } catch (reason) {
+      setCopyError(reason instanceof Error ? reason.message : "Không thể bắt đầu ghi hình buổi học.");
+    }
+  };
 
   useEffect(() => {
     if (!REAL_API) return;
-    setScreen("lobby"); setAccountView(null); setAccountMenu(false); setShowAdmin(false);
-    setHistoryDetail(null); setReview(null); setSelectedWord(null);
+    setScreen("lobby"); setAccountView(null); setAccountMenu(false); setManagedRoom(null); setRoomManagementOpen(false);
+    setHistoryDetail(null); setReview(null); setReviewIds(null); setSelectedWord(null);
   }, [api.profile?.user_id]);
 
   useEffect(() => {
@@ -477,10 +566,22 @@ export default function App() {
   };
 
   const goTo = async (next: typeof screen) => {
-    if (next !== "room") ocr.stop();
-    if (REAL_API && api.active && screen === "room" && next !== "room") {
+    if (REAL_API && screen === "room" && next !== "room" && api.active) {
+      if (api.busy) return;
+      if (api.active.mode === "group" && api.active.status === "active" && api.active.owner_user_id === api.profile?.user_id && !window.confirm("Bạn là chủ phòng. Rời đi sẽ đóng phòng và kết thúc buổi học chung cho mọi thành viên. Tiếp tục?")) return;
+      ocr.stop();
       try { await api.endSession(); } catch { return; }
     }
+    if (next !== "room") {
+      ocr.stop();
+      media.stop();
+      if (roomRecording) {
+        roomRecorderRef.current?.stop();
+        roomRecordStreamRef.current?.getTracks().forEach(track => track.stop());
+        setRoomRecording(false);
+      }
+    }
+    if (screen === "room" && next !== "room") { setManagedRoom(null); setRoomManagementOpen(false); }
     setAccountMenu(false);
     setRoomTool(null);
     setScreen(next);
@@ -488,27 +589,54 @@ export default function App() {
   };
 
   const enterRoom = async (mode: "solo" | "group", title = "Khám phá Tokyo về đêm", participantRole: "host" | "member" = "host", resumeId?: string) => {
+    let resolvedTitle = title;
+    let resolvedRole = participantRole;
     if (REAL_API) {
-      if (mode === "group") { api.setError("Phòng học nhóm chưa sẵn sàng. Bạn có thể học cá nhân và lưu từ vựng."); setDialog(null); return; }
-      try {
-        if (api.active) { api.setError("Hãy kết thúc buổi học hiện tại trước khi tạo phiên mới."); return; }
-        if (resumeId) await api.resumeSession(resumeId);
-        else await api.startSession(title, profile.learningLanguage);
-      } catch { return; }
+      if (mode === "group") {
+        if (roomPending) return;
+        setRoomPending(true); api.setError("");
+        try {
+          const snapshot = participantRole === "member" ? await api.joinRoom(joinCode.trim()) : await api.createRoom(title, groupLanguage, sharedVocabularyEnabled);
+          resolvedTitle = snapshot.room.title;
+          resolvedRole = snapshot.membership.room_role;
+          setManagedRoom(snapshot); uiAction(api.refresh());
+        } catch (reason) { api.setError(reason instanceof Error ? reason.message : "Chưa mở được phòng học."); return; }
+        finally { setRoomPending(false); }
+      } else {
+        try {
+          if (api.active) { api.setError("Hãy kết thúc buổi học hiện tại trước khi tạo phiên mới."); return; }
+          if (resumeId) await api.resumeSession(resumeId);
+          else await api.startSession(title, profile.learningLanguage);
+        } catch { return; }
+      }
     }
     setSelectedWord(null);
     media.stop();
-    setRoomRole(participantRole);
+    setRoomRole(resolvedRole);
     setRoomTool(null);
     setCopyError("");
+    setRoomRecordNotice("");
     setCopied(false);
     setLocalMessages([]);
     setChatDraft("");
     setPanel("transcript");
     setRoomMode(mode);
-    setRoomTitle(title);
+    setRoomTitle(resolvedTitle);
     setDialog(null);
     setScreen("room");
+  };
+
+  const resumeHistory = async (item: HistoryRow) => {
+    if (REAL_API && item.mode === "group" && !item.ended_at && item.session_id) {
+      try {
+        const session = await learningClient.getSession(item.session_id);
+        if (!session.room_id) throw new Error("Phiên này không còn gắn với phòng học.");
+        setManagedRoom(await learningClient.getRoom(session.room_id)); setRoomManagementOpen(true); setHistoryDetail(null);
+      } catch (reason) { api.setError(reason instanceof Error ? reason.message : "Chưa mở được phòng học."); setHistoryDetail(null); }
+      return;
+    }
+    await enterRoom("solo", item.title, "host", REAL_API && !item.ended_at ? item.session_id : undefined);
+    setHistoryDetail(null);
   };
 
   const login = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -516,7 +644,7 @@ export default function App() {
     if (REAL_API) {
       const values = new FormData(event.currentTarget);
       setLoginStatus("loading");
-      try { await api.login(email, String(values.get("password"))); setRole("user"); }
+      try { await api.login(email, String(values.get("password"))); }
       catch { /* API error is rendered below the form. */ }
       finally { setLoginStatus("idle"); }
       return;
@@ -525,18 +653,17 @@ export default function App() {
     window.setTimeout(() => {
       setLoginStatus("done");
       localStorage.setItem("lingualive-auth", "true");
-      if (import.meta.env.DEV) sessionStorage.setItem("lingualive-preview-role", role);
       window.setTimeout(() => setAuthenticated(true), 420);
     }, 760);
   };
 
   const logout = async () => {
+    if (REAL_API && api.active?.mode === "group" && api.active.status === "active" && api.active.owner_user_id === api.profile?.user_id && !window.confirm("Đăng xuất sẽ đóng phòng bạn đang làm chủ và kết thúc buổi học chung. Tiếp tục?")) return;
     ocr.stop();
-    media.stop();
     if (REAL_API) { try { await api.logout(); } catch { return; } }
+    if (roomRecording) { roomRecorderRef.current?.stop(); roomRecordStreamRef.current?.getTracks().forEach(track => track.stop()); setRoomRecording(false); }
     media.stop();
-    sessionStorage.removeItem("lingualive-preview-role");
-    setRole("user");
+    setManagedRoom(null); setRoomManagementOpen(false);
     setLoginStatus("idle");
     setAccountView(null);
     setRoomTool(null);
@@ -593,7 +720,6 @@ export default function App() {
             <div className="login-eyebrow">{text.loginEyebrow}</div>
             <h1><SplitText>{text.loginTitle}</SplitText></h1>
             <p>{text.loginSubtitle}</p>
-            {import.meta.env.DEV && !REAL_API && <div className="demo-role-picker"><span>VAI TRÒ XEM TRƯỚC</span><div role="group" aria-label="Chọn giao diện dùng thử"><button type="button" aria-pressed={role === "user"} className={role === "user" ? "active" : ""} onClick={() => setRole("user")}><Icon name="user" size={16} /> Người học</button><button type="button" aria-pressed={role === "admin"} className={role === "admin" ? "active" : ""} onClick={() => setRole("admin")}><Icon name="settings" size={16} /> Quản trị viên</button></div><small>Chế độ phát triển · Chưa xác thực quyền thật.</small></div>}
 
             {REAL_API && api.error && <p className="app-inline-error" role="alert">{api.error}</p>}
             <form onSubmit={login}>
@@ -612,11 +738,6 @@ export default function App() {
                 {loginStatus === "loading" ? <i className="spinner" /> : loginStatus === "done" ? <i className="checkmark">✓</i> : <Icon name="chevron" size={17} />}
               </MotionButton>
             </form>
-            <div className="login-divider"><span>{text.or}</span></div>
-            <div className="social-logins">
-              <button disabled={REAL_API} title={REAL_API ? "Chưa cấu hình đăng nhập Google" : undefined}><b>G</b> Google</button>
-              <button disabled={REAL_API} title={REAL_API ? "Chưa cấu hình đăng nhập Facebook" : undefined}><b>f</b> Facebook</button>
-            </div>
             <p className="signup-prompt">{text.noAccount} <button onClick={() => setAccountView("signup")}>{text.signup}</button></p>
           </div>
           <footer>© 2025 LinguaLive <span>{language === "vi" ? "Quyền riêng tư" : "Privacy"}</span><span>{language === "vi" ? "Điều khoản" : "Terms"}</span></footer>
@@ -625,9 +746,6 @@ export default function App() {
       </main>
     );
   }
-
-  if (!REAL_API && import.meta.env.DEV && role === "admin") return <AdminWorkspace darkMode={darkMode} onToggleTheme={() => setDarkMode(value => !value)} onLogout={logout} onExit={() => { sessionStorage.removeItem("lingualive-preview-role"); setRole("user"); setScreen("lobby"); }} />;
-  if (REAL_API && showAdmin && api.profile?.roles.includes("admin") && api.profile.email_verified) return <LocalAdminWorkspace profile={api.profile} darkMode={darkMode} onToggleTheme={() => setDarkMode(value => !value)} onLogout={logout} onExit={() => setShowAdmin(false)} onCheckSession={() => uiAction(api.refresh())} />;
 
   return (
     <div className="app-shell">
@@ -646,6 +764,7 @@ export default function App() {
           <button className={screen === "history" ? "active" : ""} onClick={() => goTo("history")}><Icon name="history" size={18} /> {text.history}</button>
         </nav>
         <div className="header-actions">
+          {REAL_API && managedRoom && <button className="app-btn" onClick={() => setRoomManagementOpen(true)}>Phòng của bạn</button>}
           <button className="streak-pill"><span>{REAL_API ? api.stats?.streak_days ?? "—" : 12}</span> {text.streak}</button>
           <ThemeToggle darkMode={darkMode} onToggle={toggleTheme} label={darkMode ? text.light : text.dark} />
           <div className="account-wrap">
@@ -657,7 +776,6 @@ export default function App() {
                   <div><strong>{profile.name}</strong><small>{profile.email}</small></div>
                 </div>
                 <div className="account-links">
-                  {REAL_API && api.profile?.roles.includes("admin") && api.profile.email_verified && <button onClick={async () => { if (api.active) { try { await api.endSession(); } catch { return; } } media.stop(); setScreen("lobby"); setAccountMenu(false); setShowAdmin(true); }}><Icon name="settings" size={17} /><span>Quản trị tài khoản<small>Người dùng và phân quyền</small></span><Icon name="chevron" size={15} /></button>}
                   <button onClick={() => { setAccountMenu(false); setAccountView("profile"); }}><Icon name="user" size={17} /><span>{text.profile}<small>{language === "vi" ? "Xem và chỉnh sửa thông tin" : "View and edit your details"}</small></span><Icon name="chevron" size={15} /></button>
                   <button onClick={() => { setAccountMenu(false); setAccountView("settings"); }}><Icon name="settings" size={17} /><span>{text.settings}<small>{language === "vi" ? "Bảo mật và thông báo" : "Security and notifications"}</small></span><Icon name="chevron" size={15} /></button>
                 </div>
@@ -746,7 +864,7 @@ export default function App() {
             <span className="rotating-tip" key={tipIndex}><strong>Mẹo nhỏ:</strong> {[
               "Bạn có thể nhấp vào bất kỳ từ nào OCR nhận diện trên video để nghe phát âm và lưu vào thư viện.",
               "Ôn lại từ mới sau mỗi buổi học giúp bạn ghi nhớ lâu hơn.",
-              "Bật phụ đề song ngữ khi cần, rồi thử nghe lại mà không nhìn bản dịch.",
+              "Tạo bộ từ theo chủ đề rồi ôn lại những từ bạn chưa nhớ.",
             ][tipIndex]}</span>
           </section>
         </main>
@@ -759,7 +877,7 @@ export default function App() {
           <div className="stats-row">
             <article className="spotlight-card"><span>Thời gian học</span><strong>{REAL_API ? ((api.stats?.study_duration_ms || 0) / 3600000).toFixed(2) : "8.4"}<small> giờ</small></strong><b>{REAL_API ? "Từ các phiên đã kết thúc" : "+12% tuần này"}</b><i className="mini-chart" /></article>
             <article className="spotlight-card"><span>Từ đã lưu</span><strong>{REAL_API ? savedWords.length : 124}</strong><b>{REAL_API ? "Trong thư viện của bạn" : "18 từ mới"}</b><i className="mini-chart chart-two" /></article>
-            <article className="spotlight-card"><span>Chuỗi hiện tại</span><strong>{REAL_API ? "—" : 12}<small> ngày</small></strong><b>{REAL_API ? "Chưa tính chuỗi ngày học" : "Kỷ lục: 18 ngày"}</b><i className="mini-chart chart-three" /></article>
+            <article className="spotlight-card"><span>Chuỗi hiện tại</span><strong>{REAL_API ? api.stats?.streak_days ?? 0 : 12}<small> ngày</small></strong><b>{REAL_API ? "Ngày liên tiếp có phiên học, theo múi giờ của bạn" : "Kỷ lục: 18 ngày"}</b><i className="mini-chart chart-three" /></article>
           </div>
           <section className="session-list">
             {REAL_API && !sessionHistory.length && <p className="empty-state">Chưa có lịch sử. Hãy bắt đầu một buổi học cá nhân.</p>}
@@ -779,45 +897,54 @@ export default function App() {
         <main className="workspace page-workspace">
           <section className="page-heading">
             <div><div className="eyebrow">Bộ sưu tập cá nhân</div><h1>Thư viện từ vựng</h1><p>Ôn lại những từ bạn đã bắt gặp trong các video.</p></div>
-            <MotionButton magnetic className="primary-action spark-action" onClick={() => setReview("ja")}><Icon name="play" size={17} /> Bắt đầu luyện</MotionButton>
+            <MotionButton magnetic className="primary-action spark-action" onClick={() => openReview("ja", REAL_API ? api.words.map(item => item.word_id) : null)}><Icon name="play" size={17} /> Bắt đầu luyện</MotionButton>
           </section>
           <div className="library-grid">
-            {[
-              { title: "Tiếng Nhật giao tiếp", count: REAL_API ? savedWords.length : 48, level: "N4", tone: "green" },
-              { title: REAL_API ? "Tiếng Pháp du lịch · Mẫu" : "Tiếng Pháp du lịch", count: 31, level: "A2", tone: "coral" },
-              { title: REAL_API ? "Tiếng Anh hằng ngày · Mẫu" : "Tiếng Anh hằng ngày", count: 45, level: "B1", tone: "violet" },
-            ].map((collection) => (
-              <article className={`collection-card ${collection.tone}`} data-cursor="LẬT" key={collection.title}>
+            {libraryDecks.map((collection) => (
+              <article className={`collection-card ${collection.tone}`} data-cursor="LẬT" key={collection.id}>
                 <span className="collection-icon"><Icon name="book" size={23} /></span>
                 <small>{collection.level} · BỘ TỪ</small>
                 <h2>{collection.title}</h2>
-                <p>{collection.count} {REAL_API && collection.tone !== "green" ? "từ minh họa" : "từ vựng đã lưu"}</p>
-                <span className="deck-progress" style={{ "--deck-progress": `${REAL_API ? (collection.tone === "green" && savedWords.length ? Math.round(100 * api.words.filter(item => item.review_state === "known").length / savedWords.length) : 0) : Math.min(82, collection.count + 25)}%` } as React.CSSProperties}><b>{REAL_API ? (collection.tone === "green" && savedWords.length ? Math.round(100 * api.words.filter(item => item.review_state === "known").length / savedWords.length) : 0) : Math.min(82, collection.count + 25)}%</b></span>
-                <button onClick={() => setReview(collection.tone === "coral" ? "fr" : collection.tone === "violet" ? "en" : "ja")}>Ôn tập ngay <Icon name="chevron" size={15} /></button>
+                <p>{collection.count} từ vựng đã lưu</p>
+                <span className="deck-progress" style={{ "--deck-progress": `${collection.progress}%` } as React.CSSProperties}><b>{collection.progress}%</b></span>
+                <button disabled={REAL_API && !collection.count} onClick={() => openReview(collection.language, REAL_API ? collection.ids : null)}>Ôn tập ngay <Icon name="chevron" size={15} /></button>
               </article>
             ))}
           </div>
-          {REAL_API && <SavedVocabulary words={api.words} pending={api.busy} onReview={() => setReview("ja")} onDelete={removeWord} onSpeak={pronounce} />}
+          {REAL_API && <SavedVocabulary words={api.words} collections={api.collections} pending={api.busy} onReview={() => openReview("ja", api.words.map(item => item.word_id))} onReviewWords={items => openReview("ja", items.map(item => item.word_id))} onCreateCollection={api.createCollection} onRenameCollection={api.renameCollection} onDeleteRecord={api.deleteWordRecord} onSpeakRecord={word => pronounce(word.lemma, .85, word.language)} onDelete={removeWord} onSpeak={pronounce} />}
         </main>
       ) : (
       <main className="workspace room-workspace">
-        <section className="learner-room-heading"><div><span className="learner-room-role">{roomMode === "solo" ? "HỌC CÁ NHÂN" : roomRole === "host" ? "CHỦ PHÒNG" : "THÀNH VIÊN"}</span><h1>{roomTitle}</h1><p>{roomMode === "solo" ? "Không gian riêng để tập trung vào nội dung bạn chọn." : "Giao diện phòng học mẫu · Chưa kết nối gọi nhóm hoặc xác thực mã phòng."}</p></div><div className="learner-room-tools">{REAL_API && <button className="app-btn" disabled={api.busy} onClick={() => goTo("history")}>Kết thúc buổi học</button>}{(roomMode === "solo" || roomRole === "host") && <button className="app-btn" onClick={() => setRoomTool("source")}><Icon name="play" size={16} />{media.source ? "Đổi nguồn học" : "Chọn nguồn học"}</button>}{roomMode === "group" && <button className="app-btn" onClick={() => setRoomTool("participants")}><Icon name="people" size={16} /> Thành viên mẫu</button>}</div></section>
-        <div className="learner-demo-strip"><span />{REAL_API && media.source ? "Nhận dạng chữ từ video của bạn. Frame được xử lý trên máy; cách đọc và bản dịch cần từ điển riêng." : "Phiên âm và OCR bên dưới đang dùng dữ liệu mẫu. Chọn nguồn thật để bắt đầu nhận dạng."}</div>
+        <section className="learner-room-heading">
+          <div><span className="learner-room-role">{roomMode === "solo" ? "HỌC CÁ NHÂN" : roomRole === "host" ? "CHỦ PHÒNG" : "THÀNH VIÊN"}</span><h1>{roomTitle}</h1><p>{roomMode === "solo" ? "Không gian riêng để tập trung vào nội dung bạn chọn." : "Phòng học nhóm · Đồng bộ từ vựng và kết quả OCR cho các thành viên."}</p></div>
+          <div className="learner-room-tools">
+            {REAL_API && <button className="app-btn" disabled={api.busy} onClick={() => goTo("history")}>{realGroup ? roomRole === "host" && managedRoom.room.status === "open" ? "Đóng phòng" : "Rời phòng" : "Kết thúc buổi học"}</button>}
+            {(roomMode === "solo" || roomRole === "host") && canShareSource && <button className="app-btn" onClick={() => setRoomTool("source")}><Icon name="play" size={16} />{media.source ? "Đổi nguồn học" : "Chọn nguồn học"}</button>}
+            <button className="app-btn" onClick={() => { void toggleRoomRecording(); }}><Icon name="camera" size={16} /> {roomRecording ? "Dừng ghi hình" : "Ghi hình buổi học"}</button>
+            {roomRecordedUrl && <a className="app-btn app-btn-primary" href={roomRecordedUrl} download={`lingualive-buoi-hoc-${roomCode}.webm`}>Tải bản ghi (.webm)</a>}
+            {roomMode === "group" && <button className="app-btn" onClick={() => { if (REAL_API && managedRoom) setRoomManagementOpen(true); else setRoomTool("participants"); }}><Icon name="people" size={16} /> {REAL_API && managedRoom ? "Phòng & Từ chung" : "Thành viên"}</button>}
+          </div>
+        </section>
+        {realGroup && managedRoom.room.status === "closed" && <p className="app-notice" role="status">Chủ phòng đã kết thúc buổi học. Bạn vẫn có thể xem lại văn bản và từ vựng đã lưu.</p>}
+        {roomRecordNotice && <p className="app-notice" role="status">{roomRecordNotice}</p>}
+        <div className="learner-demo-strip"><span />{realGroup ? "Văn bản OCR được đồng bộ trong phòng. Rê chuột vào từ để tra nghĩa và lưu vào thư viện cá nhân." : REAL_API && media.source ? "Nhận dạng chữ từ video của bạn. Rê chuột vào văn bản để tra từ và lưu vào thư viện." : "Phiên âm và OCR bên dưới đang dùng dữ liệu mẫu. Chọn nguồn thật để bắt đầu nhận dạng."}</div>
         <input ref={media.fileRef} type="file" hidden accept="video/*" aria-label="Chọn tệp video" onChange={event => { media.openFile(event.target.files?.[0]); event.target.value = ""; setRoomTool(null); }} />
         {media.error && <p className="app-notice app-inline-error" role="alert">{media.error}</p>}
         {REAL_API && ocr.error && <p className="app-notice app-inline-error" role="alert">{ocr.error}</p>}
+        {realGroup && roomSync.error && <p className="app-notice app-inline-error" role="alert">{roomSync.error}</p>}
         <div className="learning-grid">
           <section className="video-column">
             <div className="video-frame">
               <video ref={media.videoRef} className="room-live-video" hidden={!media.source} controls={media.source === "file"} muted={media.source === "screen"} playsInline onError={media.onVideoError} />
-              {REAL_API && media.source && <OcrOverlay result={ocr.result?.source_id === ocr.sourceId ? ocr.result : null} videoRef={media.videoRef} />}
+              {REAL_API && media.source && <OcrOverlay result={ocr.result?.source_id === ocr.sourceId ? ocr.result : null} videoRef={media.videoRef} savedWords={api.words} collections={api.collections} onSave={api.saveVocabulary} />}
               {!media.source && <><img className="room-demo-image" src="https://images.unsplash.com/photo-1564284369929-026ba231f89b?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&q=86&w=1600&h=1000" alt="Một cửa hàng Nhật Bản với đèn lồng vào buổi tối" /><div className="video-shade" /></>}
               <div className="video-top">
-                <span className="ocr-status"><Icon name="sparkles" size={15} /> {REAL_API && media.source ? ocr.status : media.source ? "Xem trước" : "OCR · Kết quả mẫu"}</span>
-                <span className="quality-pill">HD</span>
+                <span className="ocr-status"><Icon name="sparkles" size={15} /> {REAL_API && media.source ? ocr.status : realGroup ? managedRoom.room.status === "closed" ? "Phòng đã đóng" : "OCR · Phòng học chung" : media.source ? "Xem trước" : "OCR · Kết quả mẫu"}</span>
+                {(!realGroup || media.source) && <span className="quality-pill">HD</span>}
               </div>
 
-              {!media.source && <>
+              {!media.source && realGroup && <div className="learner-room-waiting"><Icon name="people" size={32} /><strong>{managedRoom.room.status === "closed" ? "Buổi học đã kết thúc" : roomRole === "host" ? "Chọn nguồn để bắt đầu buổi học" : "Bạn đã tham gia phòng học"}</strong><p>{roomRole === "host" ? "Chọn video hoặc màn hình rồi bấm Nhận dạng chữ. Các thành viên sẽ nhận văn bản chung." : "Văn bản nhận dạng của chủ phòng xuất hiện ở phần Phiên âm. Video và âm thanh chưa được phát trực tiếp giữa các thành viên."}</p></div>}
+              {!media.source && !realGroup && <>
               <button className={`ocr-box ocr-box-one ${selectedWord === "居酒屋" ? "selected" : ""}`} onClick={() => setSelectedWord(selectedWord === "居酒屋" ? null : "居酒屋")} aria-expanded={selectedWord === "居酒屋"}>
                 <span>居酒屋</span>
                 <small>izakaya · quán nhậu</small>
@@ -853,7 +980,7 @@ export default function App() {
             {media.source && <div className="learner-source-info"><span title={media.name}>{media.name}</span><div className="live-ocr-actions">{REAL_API && <button onClick={ocr.running ? ocr.stop : ocr.start}>{ocr.running ? "Dừng nhận dạng" : "Nhận dạng chữ"}</button>}<button onClick={() => { ocr.stop(); media.stop(); }}>Dừng nguồn học</button></div></div>}
 
             <div className="call-bar">
-              {roomMode === "group" ? <div className="room-code"><span>Mã phòng mẫu</span><strong>{roomCode}</strong><button onClick={copyRoom} aria-label="Sao chép mã phòng"><Icon name="copy" size={16} />{copied ? "Đã chép" : ""}</button></div> : <div className="learner-solo-label"><Icon name="headphones" size={18} /> Học theo nhịp của bạn</div>}
+              {roomMode === "group" ? <div className="room-code"><span>{realGroup ? "Mã phòng" : "Mã phòng mẫu"}</span><strong>{roomCode}</strong><button onClick={copyRoom} aria-label="Sao chép mã phòng"><Icon name="copy" size={16} />{copied ? "Đã chép" : ""}</button></div> : <div className="learner-solo-label"><Icon name="headphones" size={18} /> Học theo nhịp của bạn</div>}
               <div className="call-controls">
                 {roomMode === "group" && <><button className={!micOn ? "off" : ""} onClick={() => setMicOn(!micOn)} aria-label="Bật tắt micro">
                   <Icon name={micOn ? "mic" : "x"} />
@@ -862,9 +989,9 @@ export default function App() {
                   <Icon name={cameraOn ? "camera" : "x"} />
                 </button>
                 </>}
-                <button className="leave-call" onClick={() => goTo("lobby")}>Rời phòng</button>
+                <button className="leave-call" disabled={REAL_API && api.busy} onClick={() => goTo("lobby")}>{realGroup && roomRole === "host" && managedRoom.room.status === "open" ? "Đóng phòng" : "Rời phòng"}</button>
               </div>
-              {roomMode === "group" && <button className="participants-label learner-participants-button" onClick={() => setRoomTool("participants")}><Icon name="people" size={18} /> 5 người · Mẫu</button>}
+              {roomMode === "group" && <button className="participants-label learner-participants-button" onClick={() => setRoomTool("participants")}><Icon name="people" size={18} /> {realGroup ? `${managedRoom.room.member_count} thành viên` : "5 người · Mẫu"}</button>}
             </div>
             {copyError && <p className="app-inline-error" role="status">{copyError}</p>}
           </section>
@@ -881,14 +1008,14 @@ export default function App() {
 
             {panel === "transcript" ? (
               <div className="transcript-panel">
-                <div className="panel-label"><span>{REAL_API && media.source ? "Văn bản nhận dạng" : "Nội dung mẫu"}</span><button disabled={REAL_API && !!media.source}><Icon name="sparkles" size={15} /> Dịch tự động</button></div>
-                {REAL_API && media.source ? <OcrTranscript results={ocr.results} pending={ocr.running} /> : <TranscriptVocabulary lines={transcript} savedWords={savedWords.map(item => item.word)} onSpeak={pronounce} onSave={entry => {
+                <div className="panel-label"><span>{realGroup ? "Văn bản chung của phòng" : REAL_API && media.source ? "Văn bản nhận dạng" : "Nội dung mẫu"}</span><button disabled={REAL_API && (!!media.source || realGroup)}><Icon name="sparkles" size={15} /> Dịch tự động</button></div>
+                {REAL_API && (media.source || realGroup) ? <OcrTranscript results={roomResults} pending={ocr.running} emptyMessage={realGroup ? managedRoom.room.status === "closed" ? "Buổi học này chưa có kết quả nhận dạng." : roomRole === "member" ? "Đang chờ văn bản nhận dạng từ chủ phòng…" : "Chọn nguồn học rồi bấm Nhận dạng chữ để bắt đầu." : undefined} savedWords={api.words} collections={api.collections} onSave={api.saveVocabulary} /> : <TranscriptVocabulary lines={transcript} savedWords={savedWords.map(item => item.word)} onSpeak={pronounce} onSave={entry => {
                   const word = entry.lemma || entry.word;
                   saveWord({ word, reading: entry.lemmaReading || entry.kana, meaning: entry.lemmaMeaning || entry.meaning, color: "coral" });
                 }} />}
                 <div className="listening-card">
                   <span className="sound-wave"><i /><i /><i /><i /><i /></span>
-                  <div><strong>{REAL_API && media.source ? "Nhận dạng văn bản" : "Chế độ minh họa"}</strong><small>{REAL_API && media.source ? ocr.status : "Chọn nguồn học để nhận dạng chữ thật"}</small></div>
+                  <div><strong>{realGroup ? "Văn bản đồng bộ" : REAL_API && media.source ? "Nhận dạng văn bản" : "Chế độ minh họa"}</strong><small>{realGroup && !media.source ? managedRoom.room.status === "closed" ? "Buổi học đã kết thúc" : groupSourceId ? "Tự động cập nhật từ nguồn của chủ phòng" : "Đang chờ chủ phòng bắt đầu nhận dạng" : REAL_API && media.source ? ocr.status : "Chọn nguồn học để nhận dạng chữ thật"}</small></div>
                 </div>
               </div>
             ) : (
@@ -917,30 +1044,40 @@ export default function App() {
               </div>
               <div className="word-list">
                 {savedWords.map((item) => (
-                  <article className={`word-card ${selectedWord === item.word ? "selected" : ""}`} key={item.word}>
+                  <article className={`word-card ${selectedWord === (item.id || item.word) ? "selected" : ""}`} key={item.id || item.word}>
                     <span className={`word-accent ${item.color}`} />
-                    <button className="word-main" onClick={() => setSelectedWord(item.word)} aria-label={`Xem từ ${item.word}`}><strong>{item.word}</strong><small>{item.reading}</small></button>
+                    <button className="word-main" onClick={() => setSelectedWord(item.id || item.word)} aria-label={`Xem từ ${item.word}`}><strong>{item.word}</strong><small>{item.reading}</small></button>
                     <span className="word-meaning">{item.meaning}</span>
-                    <button className="word-audio" disabled={!("speechSynthesis" in window)} onClick={() => pronounce(item.word)} aria-label={`Nghe ${item.word}`}><Icon name="volume" size={15} /></button>
-                    <button disabled={REAL_API && api.busy} onClick={() => removeWord(item.word)} aria-label={`Xóa ${item.word}`}>
+                    <button className="word-audio" disabled={!("speechSynthesis" in window)} onClick={() => pronounce(item.word, .85, item.language || "ja")} aria-label={`Nghe ${item.word}`}><Icon name="volume" size={15} /></button>
+                    <button disabled={REAL_API && api.busy} onClick={() => removeWord(item.id || item.word)} aria-label={`Xóa ${item.word}`}>
                       <Icon name="x" size={15} />
                     </button>
                   </article>
                 ))}
                 {savedWords.length === 0 && <p className="empty-state">Chọn từ trên video để lưu lại.</p>}
               </div>
-              <button className="review-button" onClick={() => setReview("ja")}><Icon name="book" size={18} /> Ôn tập {savedWords.length} từ</button>
+              <button className="review-button" onClick={() => openReview("ja", REAL_API ? api.words.map(item => item.word_id) : null)}><Icon name="book" size={18} /> Ôn tập {savedWords.length} từ</button>
             </div>
           </aside>
         </div>
       </main>
       )}
 
-      {accountView && <AccountPanels key={accountView} view={accountView} profile={profile} onSave={saveProfile} connected={REAL_API} emailVerified={api.profile?.email_verified} isAdmin={api.profile?.roles.includes("admin")} onRegister={api.register} onAuthAction={api.authAction} onNavigate={setAccountView} onClose={() => setAccountView(null)} />}
-      {review && <ReviewCards onReview={REAL_API && review === "ja" ? api.reviewWord : undefined} title={review === "ja" ? "Ôn tập từ đã lưu" : review === "fr" ? "Tiếng Pháp du lịch · Mẫu" : "Tiếng Anh hằng ngày · Mẫu"} words={review === "ja" ? savedWords : review === "fr" ? [{ word: "bonjour", reading: "bon-jour", meaning: "xin chào" }, { word: "merci", reading: "mer-ci", meaning: "cảm ơn" }, { word: "voyage", reading: "vo-yage", meaning: "chuyến đi" }] : [{ word: "coffee", reading: "/ˈkɒfi/", meaning: "cà phê" }, { word: "subway", reading: "/ˈsʌbweɪ/", meaning: "tàu điện ngầm" }, { word: "quiet", reading: "/ˈkwaɪət/", meaning: "yên tĩnh" }]} onClose={() => setReview(null)} />}
-      {historyDetail && <AppDialog title={historyDetail.title} description={REAL_API ? "Thông tin và văn bản đã nhận dạng trong buổi học. Video chưa được lưu để phát lại." : "Thông tin phiên mẫu; chưa có video đã ghi."} onClose={() => setHistoryDetail(null)}><p className="app-notice">{historyDetail.date} · {historyDetail.duration} · {historyDetail.language}</p>{REAL_API && historyDetail.session_id && <OcrHistory key={historyDetail.session_id} sessionId={historyDetail.session_id} />}<div className="app-dialog-actions"><button className="app-btn" onClick={() => setHistoryDetail(null)}>Đóng</button><button className="app-btn app-btn-primary" disabled={REAL_API && api.busy} onClick={() => { void enterRoom("solo", historyDetail.title, "host", REAL_API && !historyDetail.ended_at ? historyDetail.session_id : undefined); setHistoryDetail(null); }}>{REAL_API && !historyDetail.ended_at ? "Tiếp tục phiên học" : "Bắt đầu phiên mới"}</button></div></AppDialog>}
-      {roomTool === "source" && <AppDialog title="Bạn muốn học từ đâu?" description={REAL_API ? "Chọn nguồn để xem trên thiết bị. Khi bấm Nhận dạng chữ, các frame ảnh được gửi đến bộ OCR trên máy." : "Chọn nguồn để xem trước trên thiết bị."} onClose={() => setRoomTool(null)}><div className="learner-source-options"><button aria-label="Chia sẻ màn hình" onClick={async () => { if (await media.share()) setRoomTool(null); }} disabled={media.pending}><Icon name="camera" size={25} /><span><strong>{media.pending ? "Đang chọn cửa sổ…" : "Chia sẻ màn hình"}</strong><small>Chọn tab, cửa sổ hoặc màn hình bạn muốn học.</small></span><Icon name="chevron" size={17} /></button><button aria-label="Mở video trên máy" onClick={() => media.fileRef.current?.click()} disabled={media.pending}><Icon name="play" size={25} /><span><strong>Mở video trên máy</strong><small>Video chỉ mở trên trình duyệt; OCR nhận từng frame khi bạn bắt đầu.</small></span><Icon name="chevron" size={17} /></button></div>{media.error && <p className="app-inline-error" role="alert">{media.error}</p>}<p className="app-muted">Bạn có thể dừng chia sẻ hoặc đổi nguồn bất cứ lúc nào. Nếu trình duyệt không hỗ trợ chia sẻ màn hình, hãy mở video.</p></AppDialog>}
-      {roomTool === "participants" && <AppDialog title="Thành viên trong phòng" description="Danh sách minh họa cho giao diện phòng học; chưa kết nối thành viên thật." onClose={() => setRoomTool(null)}><div className="learner-participant-list">{[{ name: roomRole === "host" ? `${profile.name} (Bạn)` : "Anh Nguyễn", role: "Chủ phòng" }, { name: roomRole === "member" ? `${profile.name} (Bạn)` : "Anh Nguyễn", role: "Thành viên" }, { name: "Julia", role: "Thành viên" }, { name: "Minh Khang", role: "Thành viên" }, { name: "Thu Hà", role: "Thành viên" }].map(person => <div key={person.name}><span>{person.name.split(" ").filter(Boolean).map(part => part[0]).slice(0, 2).join("")}</span><strong>{person.name}</strong><small>{person.role}</small></div>)}</div><p className="app-notice">{roomRole === "host" ? "Chủ phòng có thể chọn nguồn chia sẻ. Thành viên chỉ xem, trao đổi và lưu từ." : "Bạn đang xem với vai trò thành viên. Quyền chia sẻ nguồn thuộc chủ phòng."}</p></AppDialog>}
+      {accountView && <AccountPanels key={accountView} view={accountView} profile={profile} onSave={saveProfile} connected={REAL_API} emailVerified={api.profile?.email_verified} onRegister={api.register} onAuthAction={api.authAction} onNavigate={setAccountView} onClose={() => setAccountView(null)} />}
+      {review && <ReviewCards onReview={REAL_API ? api.reviewWord : undefined} title={REAL_API || review === "ja" ? "Ôn tập từ đã lưu" : review === "fr" ? "Tiếng Pháp du lịch · Mẫu" : "Tiếng Anh hằng ngày · Mẫu"} words={REAL_API ? realReviewWords : review === "ja" ? savedWords : review === "fr" ? [{ word: "bonjour", reading: "bon-jour", meaning: "xin chào" }, { word: "merci", reading: "mer-ci", meaning: "cảm ơn" }, { word: "voyage", reading: "vo-yage", meaning: "chuyến đi" }] : [{ word: "coffee", reading: "/ˈkɒfi/", meaning: "cà phê" }, { word: "subway", reading: "/ˈsʌbweɪ/", meaning: "tàu điện ngầm" }, { word: "quiet", reading: "/ˈkwaɪət/", meaning: "yên tĩnh" }]} onClose={() => { setReview(null); setReviewIds(null); }} />}
+      {historyDetail && <AppDialog title={historyDetail.title} description={REAL_API ? "Thông tin và văn bản đã nhận dạng trong buổi học. Video chưa được lưu để phát lại." : "Thông tin phiên mẫu; chưa có video đã ghi."} onClose={() => setHistoryDetail(null)}><p className="app-notice">{historyDetail.date} · {historyDetail.duration} · {historyDetail.language}</p>{REAL_API && historyDetail.session_id && <OcrHistory key={historyDetail.session_id} sessionId={historyDetail.session_id} savedWords={api.words} collections={api.collections} onSave={api.saveVocabulary} />}<div className="app-dialog-actions"><button className="app-btn" onClick={() => setHistoryDetail(null)}>Đóng</button><button className="app-btn app-btn-primary" disabled={REAL_API && api.busy} onClick={() => { void resumeHistory(historyDetail); }}>{REAL_API && !historyDetail.ended_at ? historyDetail.mode === "group" ? "Quản lý phòng" : "Tiếp tục phiên học" : "Bắt đầu phiên mới"}</button></div></AppDialog>}
+      {REAL_API && roomManagementOpen && managedRoom && <RoomManagement value={managedRoom} userId={api.profile?.user_id || ""} onChange={next => {
+        if (next) { applyRoomSnapshot(next); return; }
+        api.clearSession(managedRoom.session.session_id); ocr.stop(); media.stop();
+        if (roomRecording) { roomRecorderRef.current?.stop(); roomRecordStreamRef.current?.getTracks().forEach(track => track.stop()); setRoomRecording(false); }
+        setManagedRoom(null); setRoomManagementOpen(false); setRoomTool(null); setScreen(current => current === "room" ? "lobby" : current);
+      }} onClose={() => setRoomManagementOpen(false)} onMutation={() => uiAction(api.refresh())} />}
+      {roomTool === "source" && canShareSource && <AppDialog title="Bạn muốn học từ đâu?" description={REAL_API ? "Chọn nguồn để xem trên thiết bị. Khi bấm Nhận dạng chữ, các frame ảnh được gửi đến bộ OCR." : "Chọn nguồn để xem trước trên thiết bị."} onClose={() => setRoomTool(null)}><div className="learner-source-options"><button aria-label="Chia sẻ màn hình" onClick={async () => { if (await media.share()) setRoomTool(null); }} disabled={media.pending}><Icon name="camera" size={25} /><span><strong>{media.pending ? "Đang chọn cửa sổ…" : "Chia sẻ màn hình"}</strong><small>Chọn tab, cửa sổ hoặc màn hình bạn muốn học.</small></span><Icon name="chevron" size={17} /></button><button aria-label="Mở video trên máy" onClick={() => media.fileRef.current?.click()} disabled={media.pending}><Icon name="play" size={25} /><span><strong>Mở video trên máy</strong><small>Video chỉ mở trên trình duyệt; OCR nhận từng frame khi bạn bắt đầu.</small></span><Icon name="chevron" size={17} /></button></div>{media.error && <p className="app-inline-error" role="alert">{media.error}</p>}<p className="app-muted">Bạn có thể dừng chia sẻ hoặc đổi nguồn bất cứ lúc nào. Nếu trình duyệt không hỗ trợ chia sẻ màn hình, hãy mở video.</p></AppDialog>}
+      {roomTool === "participants" && <AppDialog title="Thành viên trong phòng" description={realGroup ? `${managedRoom.room.member_count} thành viên · Tự động cập nhật khi có người tham gia hoặc rời phòng.` : "Danh sách minh họa cho giao diện phòng học."} onClose={() => setRoomTool(null)}>
+        <div className="learner-participant-list">{realGroup ? roomSync.members.map(person => <div key={person.membership_id}><span>{person.display_name.slice(0, 2).toUpperCase()}</span><strong>{person.display_name}{person.user_id === api.profile?.user_id ? " · Bạn" : ""}</strong><small>{person.room_role === "host" ? "Chủ phòng" : "Thành viên"}</small></div>) : [{ name: roomRole === "host" ? `${profile.name} (Bạn)` : "Anh Nguyễn", role: "Chủ phòng" }, { name: roomRole === "member" ? `${profile.name} (Bạn)` : "Anh Nguyễn", role: "Thành viên" }, { name: "Julia", role: "Thành viên" }, { name: "Minh Khang", role: "Thành viên" }, { name: "Thu Hà", role: "Thành viên" }].map(person => <div key={person.name}><span>{person.name.split(" ").filter(Boolean).map(part => part[0]).slice(0, 2).join("")}</span><strong>{person.name}</strong><small>{person.role}</small></div>)}</div>
+        {realGroup && !roomSync.members.length && <p className="app-muted">{managedRoom.room.status === "closed" ? "Phòng đã đóng." : roomSync.error || "Đang tải danh sách thành viên…"}</p>}
+        <p className="app-notice">{roomRole === "host" ? "Chủ phòng có thể chọn nguồn học và gửi văn bản OCR cho phòng." : "Bạn có thể tra từ và lưu từ vựng từ văn bản chung. Quyền chọn nguồn học thuộc chủ phòng."}</p>
+      </AppDialog>}
 
       {dialog && (
         <div className="dialog-backdrop" role="presentation" onMouseDown={() => setDialog(null)}>
@@ -951,22 +1088,22 @@ export default function App() {
             </span>
             <small>{dialog === "create" ? "PHÒNG HỌC MỚI" : "THAM GIA CÙNG BẠN BÈ"}</small>
             <h2 id="dialog-title">{dialog === "create" ? "Tạo phòng học" : "Nhập mã phòng"}</h2>
-            <p>{dialog === "create" ? "Thiết lập một không gian học và chia sẻ mã mời với bạn bè." : "Mã phòng gồm 10 ký tự và được gửi bởi người tạo phòng."}</p>
+            <p>{dialog === "create" ? "Thiết lập một không gian học và chia sẻ mã mời với bạn bè." : REAL_API ? "Nhập mã phòng gồm 8 ký tự do chủ phòng gửi." : "Mã phòng được gửi bởi người tạo phòng."}</p>
             {dialog === "create" ? (
               <form onSubmit={(event) => { event.preventDefault(); enterRoom("group", roomTitle || "Phòng học mới"); }}>
                 <label>Tên phòng<input value={roomTitle} onChange={(event) => setRoomTitle(event.target.value)} placeholder="Ví dụ: Luyện nghe tối thứ 6" autoFocus /></label>
                 <label>Ngôn ngữ
-                  <select defaultValue="ja"><option value="ja">Tiếng Nhật</option><option value="en">Tiếng Anh</option><option value="fr">Tiếng Pháp</option></select>
+                  <select value={groupLanguage} onChange={event => setGroupLanguage(event.target.value)}><option value="ja">Tiếng Nhật</option><option value="zh">Tiếng Trung</option></select>
                 </label>
-                <div className="dialog-options"><span>Cho phép thành viên lưu từ chung</span><input type="checkbox" defaultChecked /></div>
-                <button className="dialog-submit" type="submit">Tạo phòng và tiếp tục <Icon name="chevron" size={16} /></button>
+                <div className="dialog-options"><span>Cho phép thành viên lưu từ chung</span><input type="checkbox" checked={sharedVocabularyEnabled} onChange={event => setSharedVocabularyEnabled(event.target.checked)} /></div>
+                <button className="dialog-submit" type="submit" disabled={roomPending}>Tạo phòng và tiếp tục <Icon name="chevron" size={16} /></button>
               </form>
             ) : (
               <form onSubmit={(event) => { event.preventDefault(); if (joinCode.trim()) enterRoom("group", "Phòng học tham gia · Mẫu", "member"); }}>
                 <label>Mã phòng
-                  <input className="code-input" value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase())} placeholder="LINGO-3821" autoFocus />
+                  <input className="code-input" value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase())} placeholder={REAL_API ? "ABCD2345" : "LINGO-3821"} maxLength={REAL_API ? 8 : 20} pattern={REAL_API ? "[A-HJ-NP-Z2-9]{8}" : undefined} autoFocus />
                 </label>
-                <button className="dialog-submit" type="submit" disabled={!joinCode.trim()}>Tham gia phòng <Icon name="chevron" size={16} /></button>
+                <button className="dialog-submit" type="submit" disabled={!joinCode.trim() || roomPending}>Tham gia phòng <Icon name="chevron" size={16} /></button>
                 <span className="dialog-help">Chưa có mã? Hãy nhờ chủ phòng gửi liên kết mời.</span>
               </form>
             )}

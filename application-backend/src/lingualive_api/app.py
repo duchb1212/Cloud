@@ -107,6 +107,9 @@ async def readiness(request):
     dependencies = {**dependencies, "authentication": auth}
     if state["settings"].local_auth_enabled:
         dependencies.update(ocr="worker_enabled" if state["settings"].ocr_enabled else "not_connected", cognito="not_configured")
+    if state.get("lexicon"):
+        lexicon = await asyncio.to_thread(state["lexicon"].describe)
+        dependencies["lexicon"] = "ready:" + ",".join(lexicon["languages"]) if lexicon["ready"] else "not_configured"
     raise ApiError(503, "FEATURE_NOT_CONFIGURED", "Full application services are not ready.", details={"stage": "local_integration" if state["settings"].local_auth_enabled else "persistence" if storage else "foundation", "business_services_ready": False, "implemented_business_operations": len(state["handlers"]), "dependencies": dependencies})
 
 
@@ -212,6 +215,9 @@ def create_app(settings=None, *, authenticator=None, handlers=None):
     if settings.local_auth_enabled:
         from .local_integration import configure_local_integration
         configure_local_integration(app)
+    if settings.persistence_enabled:
+        from .integration import configure_application_integration
+        configure_application_integration(app)
     # Operational localhost-only routes, outside the existing public business contract.
     app.router.add_get("/health/live", liveness, name="liveness")
     app.router.add_get("/health/ready", readiness, name="readiness")

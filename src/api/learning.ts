@@ -2,8 +2,17 @@ import { cognitoAccessToken, cognitoLogout, tokenExpiry } from "./auth";
 
 export const REAL_API = import.meta.env.VITE_API_MODE !== "preview";
 export type ApiProfile = { user_id: string; display_name: string; email: string; email_verified: boolean; roles: string[]; permissions: string[]; status: string; locale: "vi" | "en"; timezone: string; learning_language: string; version: number };
-export type SavedWord = { word_id: string; lemma: string; entry_id: string; sense_id: string; language: string; reading: { kana: string | null; romaji: string | null; pinyin: string | null } | null; meanings: { text: string; language: string; origin: string }[]; review_state: "new" | "learning" | "known"; version: number; created_at: string };
-export type StudySession = { session_id: string; title: string; language: string; status: string; version: number; started_at: string; ended_at: string | null; current_source_id: string | null; latest_seq: number };
+export type SavedWord = { word_id: string; lemma: string; entry_id: string; sense_id: string; language: string; reading: { kana: string | null; romaji: string | null; pinyin: string | null } | null; meanings: { text: string; language: string; origin: string }[]; collection_id: string | null; review_state: "new" | "learning" | "known"; version: number; created_at: string };
+export type CollectionDTO = { collection_id: string; title: string; language: string; version: number; created_at: string; word_count: number };
+export type Occurrence = { session_id: string; result_id: string; source_id: string; media_time_ms: number; surface: string };
+export type VocabularyCreate = { language: string; entry_id: string; sense_id: string; collection_id: string | null; occurrence: Occurrence | null };
+export type LexiconToken = { surface: string; start: number; end: number; lemma: string | null; reading: { kana: string | null; romaji: string | null; pinyin: string | null } | null; lemma_reading: string | null; pos: string[]; inflection: string | null; entry_id: string | null; sense_id: string | null; meanings: { language: string; text: string; origin: string }[]; usage_note: string | null; examples: { text: string; translation: string | null; translation_language: string | null; origin: string }[]; source: { provider: string; attribution: string; revision: string | null } | null };
+export type LexiconData = { status: "found" | "partial" | "not_found"; language: string; text: string; offset_unit: "unicode_code_point"; normalization: "none"; tokens: LexiconToken[] };
+export type RoomDTO = { room_id: string; code: string; title: string; language: string; host_user_id: string; shared_session_id: string; shared_vocabulary_enabled: boolean; status: "open" | "closed"; version: number; created_at: string; closed_at: string | null; member_count: number };
+export type RoomSnapshot = { room: RoomDTO; membership: { membership_id: string; room_id: string; user_id: string; room_role: "host" | "member"; joined_at: string; left_at: string | null; capabilities: { can_share_source: boolean; can_close_room: boolean; can_send_ocr: boolean; can_record: boolean } }; session: StudySession };
+export type RoomMember = { membership_id: string; user_id: string; room_role: "host" | "member"; joined_at: string; display_name: string };
+export type SharedWord = Omit<SavedWord, "collection_id" | "review_state"> & { created_by: string; owner_user_id: null; room_id: string; scope: "room" };
+export type StudySession = { session_id: string; mode: "solo" | "group"; room_id: string | null; owner_user_id: string; title: string; language: string; status: string; version: number; started_at: string; ended_at: string | null; current_source_id: string | null; latest_seq: number };
 export type OcrSource = { source_id: string; session_id: string; source_index: number; session_version: number };
 export type FrameMetadata = { source_id: string; frame_id: string; frame_index: number; media_time_ms: number; captured_at: string; width_px: number; height_px: number; content_type: string; size_bytes: number };
 export type FrameUpload = { upload_id: string; source_id: string; frame_id: string; upload: { method: "PUT"; url: string; headers: Record<string, string>; expires_at: string } };
@@ -106,22 +115,26 @@ class LearningClient {
   async logout() { if (this.cognito) { cognitoLogout(); this.clearToken(); return; } if (this.refreshing) { try { await this.refreshing; } catch { /* Still revoke the cookie. */ } } await this.withCookieLock(() => this.request("logout", "POST", undefined, undefined, true)); this.clearToken(); }
   clearToken() { this.token = null; this.subject = null; this.expiresAt = 0; this.authGeneration++; this.cognito = false;}
   authAction = <T = { accepted: boolean; delivery_mode: string }>(action: string, body: unknown = {}) => this.request<T>(action, "POST", body, undefined, true);
-  adminUsers = () => this.localPages<ApiProfile>("admin/users");
-  adminAudit = (cursor?: string) => this.request<Page<{ event_id: string; occurred_at: string; action: string; actor: { user_id: string }; target: { label: string }; reason: string | null }>>(`admin/audit${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, "GET", undefined, undefined, true);
-  private async localPages<T>(path: string): Promise<T[]> {
-    const items: T[] = []; let cursor: string | null = null;
-    for (let page = 0; page < 200; page++) {
-      const data: Page<T> = await this.request(`${path}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, "GET", undefined, undefined, true);
-      items.push(...data.items); cursor = data.next_cursor; if (!cursor) return items;
-    }
-    throw new ApiFailure("Danh sách vượt giới hạn tải.", 503, "PAGE_LIMIT");
-  }
   me = () => this.request<ApiProfile>("/me");
   updateProfile = (body: unknown) => this.request<ApiProfile>("/me", "PATCH", body);
   words = () => this.pages<SavedWord>("/vocabulary");
   history = () => this.pages<HistoryItem>("/history");
   stats = () => this.request<Stats>("/stats");
   saveWord = (word: string) => this.request<SavedWord>("/vocabulary", "POST", { language: "ja", entry_id: `sample:v1:${encodeURIComponent(word)}`, sense_id: "sample:v1:meaning", collection_id: null, occurrence: null }, crypto.randomUUID());
+  saveVocabulary = (body: VocabularyCreate) => this.request<SavedWord>("/vocabulary", "POST", body, crypto.randomUUID());
+  lookupLexicon = (body: { language: string; text: string; session_id?: string; result_id?: string; paragraph_index?: number }, signal?: AbortSignal) => this.request<LexiconData>("/lexicon/lookups", "POST", body, undefined, false, true, signal);
+  collections = () => this.pages<CollectionDTO>("/collections");
+  createCollection = (title: string, language: string) => this.request<CollectionDTO>("/collections", "POST", { title, language }, crypto.randomUUID());
+  renameCollection = (collection: CollectionDTO, title: string) => this.request<CollectionDTO>(`/collections/${collection.collection_id}`, "PATCH", { title, expected_version: collection.version });
+  createRoom = (title: string, language: string, shared_vocabulary_enabled = true) => this.request<RoomSnapshot>("/rooms", "POST", { title, language, shared_vocabulary_enabled }, crypto.randomUUID());
+  joinRoom = (code: string) => this.request<RoomSnapshot>("/rooms/join", "POST", { code }, crypto.randomUUID());
+  getRoom = (roomId: string) => this.request<RoomSnapshot>(`/rooms/${roomId}`);
+  roomMembers = (roomId: string) => this.pages<RoomMember>(`/rooms/${roomId}/members`);
+  leaveRoom = (roomId: string) => this.request<{ room_id: string; membership_id: string; left_at: string }>(`/rooms/${roomId}/leave`, "POST", undefined, crypto.randomUUID());
+  closeRoom = (room: RoomDTO) => this.request<RoomSnapshot>(`/rooms/${room.room_id}/close`, "POST", { expected_version: room.version }, crypto.randomUUID());
+  sharedWords = (roomId: string) => this.pages<SharedWord>(`/rooms/${roomId}/vocabulary`);
+  saveSharedWord = (roomId: string, body: Omit<VocabularyCreate, "collection_id">) => this.request<SharedWord>(`/rooms/${roomId}/vocabulary`, "POST", body, crypto.randomUUID());
+  deleteSharedWord = (roomId: string, wordId: string) => this.request<void>(`/rooms/${roomId}/vocabulary/${wordId}`, "DELETE");
   deleteWord = (id: string) => this.request<void>(`/vocabulary/${id}`, "DELETE");
   reviewWord = (word: SavedWord, review_state: "learning" | "known") => this.request<SavedWord>(`/vocabulary/${word.word_id}/review`, "PATCH", { review_state, expected_version: word.version });
   createSession = (title: string, language: string) => this.request<StudySession>("/sessions", "POST", { mode: "solo", title, language }, crypto.randomUUID());
@@ -139,7 +152,13 @@ class LearningClient {
   createJob = (sessionId: string, upload: FrameUpload, key: string, signal?: AbortSignal) => this.request<OcrJob>(`/sessions/${sessionId}/ocr-jobs`, "POST", { upload_id: upload.upload_id, frame_id: upload.frame_id }, key, false, true, signal);
   getJob = (id: string, signal?: AbortSignal) => this.request<OcrJob>(`/ocr-jobs/${id}`, "GET", undefined, undefined, false, true, signal);
   getResult = (id: string, signal?: AbortSignal) => this.request<OcrResult>(`/results/${id}`, "GET", undefined, undefined, false, true, signal);
-  resultPage = (sessionId: string, throughSeq: number, cursor?: string) => this.request<{ items: Pick<OcrResult, "result_id" | "source_id" | "seq">[]; next_cursor: string | null; through_seq: number }>(`/sessions/${sessionId}/results?through_seq=${throughSeq}&limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+  resultPage = (sessionId: string, throughSeq: number, cursor?: string, options: { afterSeq?: number; sourceId?: string; signal?: AbortSignal } = {}) => {
+    const query = new URLSearchParams({ through_seq: String(throughSeq), limit: "20" });
+    if (cursor) query.set("cursor", cursor);
+    if (options.afterSeq !== undefined) query.set("after_seq", String(options.afterSeq));
+    if (options.sourceId) query.set("source_id", options.sourceId);
+    return this.request<{ items: Pick<OcrResult, "result_id" | "source_id" | "seq">[]; next_cursor: string | null; through_seq: number }>(`/sessions/${sessionId}/results?${query}`, "GET", undefined, undefined, false, true, options.signal);
+  };
     //new
   async putFrame(upload: FrameUpload, content: Blob, signal?: AbortSignal) {
     const url = new URL(upload.upload.url);

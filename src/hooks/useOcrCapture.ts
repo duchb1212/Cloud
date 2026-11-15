@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ApiFailure, learningClient as client, type OcrResult, type StudySession } from "../api/learning";
 import { captureSize } from "../api/ocrGeometry";
+import { deduplicateOcrResults } from "../components/OcrContent";
 
 function pause(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -17,9 +18,11 @@ async function capture(video: HTMLVideoElement) {
   canvas.width = size.width; canvas.height = size.height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Trình duyệt chưa hỗ trợ chụp frame.");
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
   context.drawImage(video, 0, 0, size.width, size.height);
   let blob: Blob | null = null;
-  for (const quality of [.8, .6, .4]) {
+  for (const quality of [.92, .8, .6, .4]) {
     blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
     if (blob && blob.size <= 1048576) return { blob, width: size.width, height: size.height };
   }
@@ -104,7 +107,14 @@ export default function useOcrCapture({ enabled, session, source, sourceToken, v
             if (signal.aborted) return;
             if (next.session_id !== session.session_id || next.source_id !== registered.sourceId || next.frame_id !== upload.frame_id || next.job_id !== job.job_id) throw new Error("Kết quả nhận dạng không khớp nguồn hiện tại.");
             setResult(previous => previous && previous.frame_index >= next.frame_index ? previous : next);
-            setResults(items => [...items.filter(item => item.result_id !== next.result_id), next].slice(-50));
+            setResults(items => {
+              const combined = [...items.filter(item => item.result_id !== next.result_id), next];
+              const deduped = deduplicateOcrResults(combined).map(entry => entry.result);
+              if (deduped.length === items.length && deduped.every((item, idx) => item.result_id === items[idx]?.result_id)) {
+                return items;
+              }
+              return deduped.slice(-50);
+            });
             setStatus(next.ocr.paragraphs.length ? "Đã nhận dạng" : "Không tìm thấy chữ trong frame");
           } catch (reason) {
             if (signal.aborted) return;

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import os
 from time import time
 from uuid import uuid4
 
@@ -55,7 +56,11 @@ class HttpOcrProvider:
                 if (isinstance(health.get("languages"), list) and language not in health["languages"]) or (language != "ja" and "languages" not in health and not self.allow_test_provider):
                     raise ApiError(422, "UNSUPPORTED_LANGUAGE", "Provider không hỗ trợ ngôn ngữ của phiên học.")
                 self.name = name
-            async with self.http.post(self.url + "/ocr", data=content, headers={"Content-Type": content_type}) as response:
+            headers = {"Content-Type": content_type}
+            internal_token = os.environ.get("OCR_INTERNAL_TOKEN", "")
+            if internal_token:
+                headers["X-Internal-Token"] = internal_token
+            async with self.http.post(self.url + "/ocr", data=content, headers=headers) as response:
                 result = await self.read_json(response)
                 if response.status in {429, 503}:
                     raise ApiError(503, "OCR_BUSY", "Provider OCR đang bận.", retryable=True)

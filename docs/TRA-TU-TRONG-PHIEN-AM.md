@@ -38,10 +38,3 @@ Phát âm dùng Web Speech API, đặt tiếng Nhật `ja-JP`, tốc độ 0,85 
 
 Từ được lưu theo dạng từ điển nếu có, vào React state như danh sách cũ; chưa lưu lâu dài hay ghi lên máy chủ.
 
-## Kiểm tra và ảnh
-
-Kiểm tra TypeScript/build và Chromium: câu gốc được giữ nguyên; hover và di chuột sang bảng; click giữ bảng; loại từ/dạng gốc; lưu không trùng; tham số phát âm thường/chậm; bàn phím/Escape; gỡ bảng khi đổi tab; sáng/tối; bảng nằm trong viewport mobile 390×844. Phát âm được kiểm tra bằng lời gọi API, không đánh giá âm thanh/giọng đọc trên máy người dùng.
-
-- [Bảng tra từ sáng](review-assets/transcript-vocabulary-light.png)
-- [Bảng tra từ tối](review-assets/transcript-vocabulary-dark.png)
-- [Bảng tra từ trên mobile](review-assets/transcript-vocabulary-mobile.png)

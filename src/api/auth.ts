@@ -1,9 +1,16 @@
 import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
 
-const pool = new CognitoUserPool({
-  UserPoolId: import.meta.env.VITE_COGNITO_USER_POOL_ID as string,
-  ClientId: import.meta.env.VITE_COGNITO_CLIENT_ID as string,
-});
+let poolInstance: CognitoUserPool | null = null;
+
+function getPool(): CognitoUserPool {
+  if (!poolInstance) {
+    poolInstance = new CognitoUserPool({
+      UserPoolId: import.meta.env.VITE_COGNITO_USER_POOL_ID as string,
+      ClientId: import.meta.env.VITE_COGNITO_CLIENT_ID as string,
+    });
+  }
+  return poolInstance;
+}
 
 const MESSAGES: Record<string, string> = {
   UsernameExistsException: "Email này đã được đăng ký. Hãy đăng nhập, hoặc chọn \"Đã có mã? Nhập mã\" nếu chưa xác nhận.",
@@ -29,23 +36,23 @@ function fail(error: unknown): Error {
 
 export function cognitoSignUp(email: string, password: string) {
   return new Promise<void>((resolve, reject) =>
-    pool.signUp(email.trim(), password, [], [], (err) => (err ? reject(fail(err)) : resolve())));
+    getPool().signUp(email.trim(), password, [], [], (err) => (err ? reject(fail(err)) : resolve())));
 }
 
 export function cognitoConfirm(email: string, code: string) {
   return new Promise<void>((resolve, reject) =>
-    new CognitoUser({ Username: email.trim(), Pool: pool }).confirmRegistration(code.trim(), true, (err) =>
+    new CognitoUser({ Username: email.trim(), Pool: getPool() }).confirmRegistration(code.trim(), true, (err) =>
       (err ? reject(fail(err)) : resolve())));
 }
 
 export function cognitoResendCode(email: string) {
   return new Promise<void>((resolve, reject) =>
-    new CognitoUser({ Username: email.trim(), Pool: pool }).resendConfirmationCode((err) =>
+    new CognitoUser({ Username: email.trim(), Pool: getPool() }).resendConfirmationCode((err) =>
       (err ? reject(fail(err)) : resolve())));
 }
 
 export function cognitoLogin(email: string, password: string) {
-  const user = new CognitoUser({ Username: email.trim(), Pool: pool });
+  const user = new CognitoUser({ Username: email.trim(), Pool: getPool() });
   return new Promise<string>((resolve, reject) =>
     user.authenticateUser(new AuthenticationDetails({ Username: email.trim(), Password: password }), {
       onSuccess: (s) => resolve(s.getAccessToken().getJwtToken()),
@@ -55,7 +62,7 @@ export function cognitoLogin(email: string, password: string) {
 }
 
 export function cognitoAccessToken() {
-  const user = pool.getCurrentUser();
+  const user = getPool().getCurrentUser();
   return new Promise<string | null>((resolve) => {
     if (!user) return resolve(null);
     user.getSession((err: Error | null, session: any) =>
@@ -64,7 +71,7 @@ export function cognitoAccessToken() {
 }
 
 export function cognitoLogout() {
-  pool.getCurrentUser()?.signOut();
+  getPool().getCurrentUser()?.signOut();
 }
 
 export function tokenExpiry(jwt: string): number {
@@ -73,7 +80,7 @@ export function tokenExpiry(jwt: string): number {
 }
 
 export function cognitoForgotPassword(email: string) {
-  const user = new CognitoUser({ Username: email.trim(), Pool: pool });
+  const user = new CognitoUser({ Username: email.trim(), Pool: getPool() });
   return new Promise<void>((resolve, reject) =>
     user.forgotPassword({
       onSuccess: () => resolve(),
@@ -83,7 +90,7 @@ export function cognitoForgotPassword(email: string) {
 }
 
 export function cognitoConfirmPassword(email: string, code: string, newPassword: string) {
-  const user = new CognitoUser({ Username: email.trim(), Pool: pool });
+  const user = new CognitoUser({ Username: email.trim(), Pool: getPool() });
   return new Promise<void>((resolve, reject) =>
     user.confirmPassword(code.trim(), newPassword, {
       onSuccess: () => resolve(),
@@ -92,7 +99,7 @@ export function cognitoConfirmPassword(email: string, code: string, newPassword:
 }
 
 export function cognitoChangePassword(oldPassword: string, newPassword: string) {
-  const user = pool.getCurrentUser();
+  const user = getPool().getCurrentUser();
   return new Promise<void>((resolve, reject) => {
     if (!user) return reject(new Error("Phiên đăng nhập đã hết hạn."));
     user.getSession((err: Error | null) => {
@@ -103,7 +110,7 @@ export function cognitoChangePassword(oldPassword: string, newPassword: string) 
 }
 
 export function cognitoGlobalSignOut() {
-  const user = pool.getCurrentUser();
+  const user = getPool().getCurrentUser();
   return new Promise<void>((resolve, reject) => {
     if (!user) return resolve();
     user.getSession((err: Error | null) => {
